@@ -1,0 +1,211 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  generatedFileExtension = "ts"
+  importFileExtension    = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum SessionRole {
+  USER
+  AGENT
+}
+
+enum ListingType {
+  RENT
+  SALE
+}
+
+enum ListingStatus {
+  PENDING_REVIEW
+  ACTIVE
+  PAUSED
+  REJECTED
+  RENTED
+  SOLD
+}
+
+enum AgentStatusState {
+  ACTIVE
+  REMOVED
+}
+
+enum VerificationStep {
+  CONTACT
+  IDENTITY
+  BUSINESS
+}
+
+enum VerificationSubmissionStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+model Account {
+  id              String        @id @default(uuid()) @db.Uuid
+  displayName     String        @db.VarChar(120)
+  email           String        @unique @db.VarChar(320)
+  passwordHash    String?       @db.VarChar(255)
+  googleSubject   String?       @unique @db.VarChar(255)
+  emailVerifiedAt DateTime?     @db.Timestamptz(3)
+  status          AccountStatus @default(ACTIVE)
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @db.Timestamptz(3)
+  agentProfile    AgentProfile?
+  sessions        AccountSession[]
+  passwordResetTokens PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  listings         PropertyListing[]
+  statuses         AgentStatus[]
+  verificationSubmissions AgentVerification[]
+
+  @@map("accounts")
+}
+
+model AgentProfile {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @unique @db.Uuid
+  displayName String   @db.VarChar(120)
+  phoneNumber String?  @db.VarChar(32)
+  agencyName  String?  @db.VarChar(160)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("agent_profiles")
+}
+
+model AccountSession {
+  id         String      @id @default(uuid()) @db.Uuid
+  accountId  String      @db.Uuid
+  role       SessionRole
+  tokenHash  String      @unique @db.VarChar(128)
+  expiresAt  DateTime    @db.Timestamptz(3)
+  revokedAt  DateTime?   @db.Timestamptz(3)
+  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
+  account    Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, expiresAt])
+  @@map("account_sessions")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  accountId String    @db.Uuid
+  tokenHash String    @unique @db.VarChar(64)
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  accountId String    @db.Uuid
+  tokenHash String    @unique @db.VarChar(64)
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, expiresAt])
+  @@map("email_verification_tokens")
+}
+
+model PropertyListing {
+  id          String        @id @default(uuid()) @db.Uuid
+  agentId     String        @db.Uuid
+  title       String        @db.VarChar(160)
+  listingType ListingType
+  category    String        @db.VarChar(80)
+  price       Decimal       @db.Decimal(14, 2)
+  location    String        @db.VarChar(240)
+  contactPhone String?      @db.VarChar(32)
+  beds        Int           @default(0)
+  baths       Int           @default(0)
+  sqft        Int           @default(0)
+  description String        @db.VarChar(5000)
+  amenities   String[]
+  status      ListingStatus @default(PENDING_REVIEW)
+  reviewedAt  DateTime?     @db.Timestamptz(3)
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @db.Timestamptz(3)
+  agent       Account       @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  statuses    AgentStatus[]
+
+  @@index([status, createdAt])
+  @@index([agentId, createdAt])
+  @@index([listingType, category, status])
+  @@map("property_listings")
+}
+
+model AgentStatus {
+  id              String           @id @default(uuid()) @db.Uuid
+  agentId         String           @db.Uuid
+  listingId       String           @db.Uuid
+  mediaData       Bytes?
+  mediaType       String           @db.VarChar(32)
+  caption         String           @default("") @db.VarChar(150)
+  durationSeconds Int              @default(0)
+  viewCount       Int              @default(0)
+  propertyTapCount Int             @default(0)
+  contactTapCount Int              @default(0)
+  state           AgentStatusState @default(ACTIVE)
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  expiresAt       DateTime         @db.Timestamptz(3)
+  agent           Account          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  listing         PropertyListing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([state, expiresAt, createdAt])
+  @@index([agentId, createdAt])
+  @@map("agent_statuses")
+}
+
+model AgentVerification {
+  id         String                       @id @default(uuid()) @db.Uuid
+  agentId    String                       @db.Uuid
+  step       VerificationStep
+  status     VerificationSubmissionStatus @default(DRAFT)
+  details    Json
+  idDigest   String?                      @db.VarChar(64)
+  reason     String?                      @db.VarChar(500)
+  reviewedAt DateTime?                    @db.Timestamptz(3)
+  createdAt  DateTime                     @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime                     @updatedAt @db.Timestamptz(3)
+  agent      Account                      @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  documents  AgentVerificationDocument[]
+
+  @@unique([agentId, step])
+  @@index([status, createdAt])
+  @@index([step, idDigest])
+  @@map("agent_verifications")
+}
+
+model AgentVerificationDocument {
+  id           String            @id @default(uuid()) @db.Uuid
+  submissionId String            @db.Uuid
+  fileName     String            @db.VarChar(240)
+  mediaType    String            @db.VarChar(64)
+  mediaData    Bytes
+  encryptionIv  Bytes
+  encryptionTag Bytes
+  encryptionKeyVersion Int @default(1) @db.SmallInt
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+  submission  AgentVerification @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@map("agent_verification_documents")
+}

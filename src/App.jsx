@@ -12,6 +12,8 @@ import AgentRouteGuard from "./agent/AgentRouteGuard.jsx";
 import PrivacyPolicy from "./pages/public/PrivacyPolicy.jsx";
 import Terms from "./pages/public/Terms.jsx";
 import UserAuth from "./pages/public/UserAuth.jsx";
+import ResetPassword from "./pages/public/ResetPassword.jsx";
+import VerifyEmail from "./pages/public/VerifyEmail.jsx";
 import UserProfile from "./pages/public/UserProfile.jsx";
 import AgentPosts from "./feed/AgentPosts.jsx";
 import StatusAgentPage from "./status/components/StatusAgentPage.jsx";
@@ -24,6 +26,7 @@ import AgentVerificationSignupPage from "./agent/verification/AgentSignupPage.js
 import VerificationPage from "./agent/verification/VerificationPage.jsx";
 import AdminVerificationPage from "./agent/verification/AdminVerificationPage.jsx";
 import { USE_AGENT_VERIFICATION } from "./agent/verification/config.js";
+import AdminListingReviewPage from "./agent/verification/AdminListingReviewPage.jsx";
 
 function App() {
   const { pathname } = useLocation();
@@ -46,8 +49,11 @@ function App() {
     <Route path="/agent/signup" element={USE_AGENT_VERIFICATION ? <AgentVerificationSignupPage /> : <AgentSignup />} />
     <Route path="/agent/verification" element={USE_AGENT_VERIFICATION ? <AgentRouteGuard><VerificationPage /></AgentRouteGuard> : <AgentRouteGuard><Navigate to="/agent/dashboard" replace /></AgentRouteGuard>} />
     {USE_AGENT_VERIFICATION && import.meta.env.DEV && <Route path="/admin/verification" element={<AdminVerificationPage />} />}
+    {import.meta.env.DEV && <Route path="/admin/listings" element={<AdminListingReviewPage />} />}
     <Route path="/user/login" element={<UserAuth />} />
     <Route path="/user/signup" element={<UserAuth signup />} />
+    <Route path="/user/reset-password" element={<ResetPassword />} />
+    <Route path="/verify-email" element={<VerifyEmail />} />
     <Route path="/user/profile" element={<UserProfile />} />
     <Route path="/agent/dashboard" element={<AgentRouteGuard><AgentDashboard /></AgentRouteGuard>} />
     <Route path="/agent/posts" element={<AgentRouteGuard><AgentPosts /></AgentRouteGuard>} />

@@ -1,1 +1,1 @@
-export const USE_SOCIAL_SIGNIN = true;
+export const USE_SOCIAL_SIGNIN = import.meta.env.DEV;

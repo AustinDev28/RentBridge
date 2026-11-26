@@ -8,7 +8,7 @@ import { getDirectoryAgents, toggleAgentFollow } from "../agentDirectoryService.
 import { useTheme } from "../../theme/useTheme.js";
 import { getUserSettings, saveUserSettings } from "../../user/userSettings.js";
 import { getSavedPropertyIds, toggleSavedProperty } from "../../user/savedProperties.js";
-import { PROPERTIES } from "../../components/FeaturedProperties.jsx";
+import { getPublicListings } from "../../auth/api.js";
 import PasswordField from "../../user/PasswordField.jsx";
 import socialStyles from "../../auth/social/social.module.css";
 
@@ -58,6 +58,7 @@ export default function AccountPage() {
   const [socialMessage, setSocialMessage] = useState("");
   const [followedAgents, setFollowedAgents] = useState([]);
   const [savedIds, setSavedIds] = useState(() => getSavedPropertyIds(user?.id));
+  const [availableProperties, setAvailableProperties] = useState([]);
   const [displayName, setDisplayName] = useState(user?.name || "");
   const [profileMessage, setProfileMessage] = useState("");
   const [passwordForm, setPasswordForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
@@ -90,6 +91,14 @@ export default function AccountPage() {
       window.removeEventListener("rentbridge-status-updated", refreshFollowed);
     };
   }, [user, loadFollowedAgents]);
+
+  useEffect(() => {
+    let active = true;
+    getPublicListings().then((result) => {
+      if (active && !result.error) setAvailableProperties(result.listings || []);
+    });
+    return () => { active = false; };
+  }, []);
 
   const logout = () => {
     if (agent) logoutAgent();
@@ -162,7 +171,7 @@ export default function AccountPage() {
 
   if (agent) return <main className="shell-page shell-account-page" data-theme={resolvedTheme}><span className="shell-account-icon"><UserRound size={25} /></span><p className="shell-eyebrow">AGENT ACCOUNT</p><h1>{agent.name}</h1><button type="button" className="shell-primary-button" onClick={() => navigate("/agent/dashboard")}>Go to dashboard <ArrowRight size={17} /></button>{signInMethods.google && <section className={`shell-account-card ${socialStyles.accountSecurity}`} aria-labelledby="shell-agent-security-title"><h2 id="shell-agent-security-title">Privacy and security</h2><p className={socialStyles.accountProvider}>You sign in with Google.</p><button type="button" className={socialStyles.disconnectButton} onClick={disconnectGoogle}>Disconnect Google</button>{socialMessage && <p className={socialStyles.securityMessage} role="status">{socialMessage}</p>}</section>}<button type="button" className="shell-logout-button" onClick={logout}><LogOut size={17} /> Log out</button></main>;
 
-  const savedProperties = PROPERTIES.filter((property) => savedIds.includes(property.id));
+  const savedProperties = availableProperties.filter((property) => savedIds.includes(property.id));
   const initials = user.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
   return <main className="shell-page shell-account-page" data-theme={resolvedTheme}>
@@ -194,7 +203,7 @@ export default function AccountPage() {
 
     <section className="shell-account-card" aria-labelledby="shell-saved-title">
       <div className="shell-account-card-heading"><div><h2 id="shell-saved-title">Saved properties</h2><p>{savedProperties.length} saved {savedProperties.length === 1 ? "property" : "properties"}</p></div><Link to="/properties">Browse properties</Link></div>
-      {savedProperties.length ? <ul className="shell-account-property-list">{savedProperties.map((property) => <li key={property.id}><img src={property.images[0]} alt="" /><span><strong>{property.title}</strong><small>{property.location} · ₦{property.price.toLocaleString("en-NG")}</small></span><button type="button" onClick={() => removeSaved(property.id)} aria-label={`Remove ${property.title} from saved properties`}>Remove</button></li>)}</ul> : <p className="shell-account-empty">You have not saved any properties yet. Use the Save button on a property to add it here.</p>}
+      {savedProperties.length ? <ul className="shell-account-property-list">{savedProperties.map((property) => <li key={property.id}><span><strong>{property.title}</strong><small>{property.location} · ₦{Number(property.price).toLocaleString("en-NG")}</small></span><button type="button" onClick={() => removeSaved(property.id)} aria-label={`Remove ${property.title} from saved properties`}>Remove</button></li>)}</ul> : <p className="shell-account-empty">You have not saved any properties yet. Use the Save button on a property to add it here.</p>}
     </section>
 
     <section className="shell-account-card" aria-labelledby="shell-followed-title">

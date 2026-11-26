@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Building2, ChartNoAxesCombined, Check, ChevronDown, CircleUserRound,
   FilePlus2, Inbox, LayoutDashboard, LogOut, Menu, Search, Settings, Megaphone,
   ShieldCheck, SlidersHorizontal, Trash2, X, CircleDot,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { createAgentListing, deleteAgentListing, getAgentListings, updateAgentListingStatus } from "../auth/api.js";
 import {
   getAgentWorkspace, getCurrentAgent, logout, saveAgentProfile,
   saveAgentWorkspaceSection,
@@ -43,6 +44,7 @@ export default function AgentDashboard() {
   const [listingFilter, setListingFilter] = useState("All listings");
   const [form, setForm] = useState(EMPTY_LISTING);
   const [formError, setFormError] = useState("");
+  const [listingBusy, setListingBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [activeMessage, setActiveMessage] = useState(null);
   const [reply, setReply] = useState("");
@@ -56,6 +58,20 @@ export default function AgentDashboard() {
     const saved = saveAgentWorkspaceSection(agent.id, key, value);
     setWorkspace(saved);
   };
+
+  useEffect(() => {
+    if (agent?.authSource !== "backend") return;
+    let active = true;
+    getAgentListings().then((result) => {
+      if (!active) return;
+      if (result.error) {
+        setNotice("Your listings could not be loaded. Please refresh and try again.");
+        return;
+      }
+      setWorkspace((current) => ({ ...current, listings: result.listings || [] }));
+    });
+    return () => { active = false; };
+  }, [agent?.authSource]);
 
   const openSection = (id) => {
     setSection(id);
@@ -79,7 +95,7 @@ export default function AgentDashboard() {
     return matchesFilter && value.includes(query.toLowerCase());
   }), [listings, listingFilter, query]);
 
-  const submitListing = (event) => {
+  const submitListing = async (event) => {
     event.preventDefault();
     if (!form.title.trim() || !form.location.trim() || Number(form.price) <= 0) {
       setFormError("Add a property title, location, and a valid price to continue.");
@@ -87,7 +103,6 @@ export default function AgentDashboard() {
     }
     const listing = {
       ...form,
-      id: `listing-${Date.now()}`,
       title: form.title.trim(),
       location: form.location.trim(),
       price: Number(form.price),
@@ -96,23 +111,63 @@ export default function AgentDashboard() {
       sqft: Number(form.sqft || 0),
       amenities: form.amenities.split(",").map((item) => item.trim()).filter(Boolean),
       status: "Pending review",
-      createdAt: new Date().toISOString().slice(0, 10),
     };
-    persist("listings", [listing, ...listings]);
+    setListingBusy(true);
+    if (agent?.authSource === "backend") {
+      const result = await createAgentListing({
+        ...listing,
+        amenities: listing.amenities,
+      });
+      setListingBusy(false);
+      if (result.error) {
+        setFormError(result.error === "NETWORK_ERROR"
+          ? "The server could not be reached. Please try again."
+          : "We couldn't submit this property. Check the details and try again.");
+        return;
+      }
+      setWorkspace((current) => ({ ...current, listings: [result.listing, ...(current.listings || [])] }));
+    } else {
+      const localListing = {
+        ...listing,
+        id: `listing-${Date.now()}`,
+        status: "Pending review",
+        createdAt: new Date().toISOString().slice(0, 10),
+      };
+      persist("listings", [localListing, ...listings]);
+      setListingBusy(false);
+    }
     setForm(EMPTY_LISTING);
     setFormError("");
     setNotice("Property submitted. It is pending review.");
     setSection("listings");
   };
 
-  const changeListingStatus = (listing) => {
+  const changeListingStatus = async (listing) => {
     const nextStatus = listing.status === "Paused" ? "Active" : "Paused";
-    persist("listings", listings.map((item) => item.id === listing.id ? { ...item, status: nextStatus } : item));
+    if (agent?.authSource === "backend") {
+      const result = await updateAgentListingStatus(listing.id, nextStatus.toLowerCase());
+      if (result.error) {
+        setNotice("That listing status could not be changed. It may still be pending review.");
+        return;
+      }
+      setWorkspace((current) => ({ ...current, listings: current.listings.map((item) => item.id === listing.id ? result.listing : item) }));
+    } else {
+      persist("listings", listings.map((item) => item.id === listing.id ? { ...item, status: nextStatus } : item));
+    }
     setNotice(`${listing.title} is now ${nextStatus.toLowerCase()}.`);
   };
 
-  const removeListing = (id) => {
-    persist("listings", listings.filter((listing) => listing.id !== id));
+  const removeListing = async (id) => {
+    if (agent?.authSource === "backend") {
+      const result = await deleteAgentListing(id);
+      if (result.error) {
+        setNotice("The listing could not be removed. Please try again.");
+        return;
+      }
+      setWorkspace((current) => ({ ...current, listings: current.listings.filter((listing) => listing.id !== id) }));
+    } else {
+      persist("listings", listings.filter((listing) => listing.id !== id));
+    }
     setNotice("Listing removed from your dashboard.");
   };
 
@@ -200,7 +255,7 @@ export default function AgentDashboard() {
 
           {section === "overview" && <Overview listings={listings} messages={messages} activeCount={activeCount} unreadCount={unreadCount} onOpen={openSection} onSelectMessage={selectMessage} />}
           {section === "listings" && <ListingsView listings={filteredListings} query={query} setQuery={setQuery} filter={listingFilter} setFilter={setListingFilter} onAdd={() => openSection("add")} onStatus={changeListingStatus} onDelete={removeListing} />}
-          {section === "add" && <AddListing form={form} setForm={setForm} error={formError} onSubmit={submitListing} />}
+          {section === "add" && <AddListing form={form} setForm={setForm} error={formError} onSubmit={submitListing} busy={listingBusy} />}
           {section === "messages" && <MessagesView messages={messages} activeMessage={activeMessage} onSelect={selectMessage} reply={reply} setReply={setReply} onReply={sendReply} />}
           {section === "profile" && <ProfileView profile={profile} setProfile={setProfile} onSave={saveProfile} />}
           {section === "settings" && <SettingsView settings={workspace.settings} onChange={updateSetting} />}
@@ -263,7 +318,7 @@ function StatusBadge({ status }) {
   return <span className={`agent-status-badge status-${status.toLowerCase().replaceAll(" ", "-")}`}>{status}</span>;
 }
 
-function AddListing({ form, setForm, error, onSubmit }) {
+function AddListing({ form, setForm, error, onSubmit, busy }) {
   const field = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   return <form className="agent-panel agent-property-form" onSubmit={onSubmit}>
     <div className="agent-form-section-heading"><span>01</span><div><h2>Property details</h2><p>Enter the key details clients need to understand your property.</p></div></div>
@@ -283,7 +338,7 @@ function AddListing({ form, setForm, error, onSubmit }) {
     <label className="agent-contact-field">Contact phone<input type="tel" value={form.contactPhone} onChange={(event) => field("contactPhone", event.target.value)} placeholder="+234 800 000 0000" /></label>
     <div className="agent-review-note"><ShieldCheck size={19} /><span><strong>Listings are reviewed before verification.</strong><small>Your submission starts as pending review. A verified badge is only added after the team checks the listing.</small></span></div>
     {error && <p className="agent-form-error" role="alert">{error}</p>}
-    <div className="agent-form-actions"><button type="reset" className="agent-secondary-button" onClick={() => setForm(EMPTY_LISTING)}>Clear form</button><button type="submit" className="agent-primary-button">Submit property for review</button></div>
+    <div className="agent-form-actions"><button type="reset" className="agent-secondary-button" onClick={() => setForm(EMPTY_LISTING)}>Clear form</button><button type="submit" className="agent-primary-button" disabled={busy}>{busy ? "Submitting…" : "Submit property for review"}</button></div>
   </form>;
 }
 

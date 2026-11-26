@@ -1,10 +1,10 @@
-// MOCK ONLY - replace with real backend before production
+// Password registration and sign in use the backend; workspace and verification data remain prototype storage.
 import { MOCK_USERS } from "./mockUsers.js";
-import { DEMO_WORKSPACE } from "./mockWorkspace.js";
 import { isGoogleLinked, isMockGoogleEmail, setGoogleLinked } from "../auth/social/socialService.js";
 import {
   MOCK_DEVICE_SIGNUP_COUNT_KEY, MOCK_DEVICE_SIGNUP_LIMIT, MOCK_DISPOSABLE_EMAIL_DOMAINS,
 } from "./verification/mock/mockVerification.js";
+import { cacheAccount, loginAccount, registerAccount, revokeAccountSession } from "../auth/api.js";
 
 const SESSION_KEY = "rentbridge-agent-session";
 const REGISTERED_AGENTS_KEY = "rentbridge-registered-agents";
@@ -15,26 +15,14 @@ const delay = (milliseconds) =>
   new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 
 export async function login(email, password) {
-  await delay(500);
-  const passwordOverrides = readPasswordOverrides();
-
-  const user = [...MOCK_USERS, ...getRegisteredAgents()].find(
-    (entry) =>
-      entry.email.toLowerCase() === email.trim().toLowerCase() &&
-      (passwordOverrides[entry.id] || entry.password) === password,
-  );
-
-  if (!user) {
+  const result = await loginAccount(email, password, "agent");
+  if (result.error) {
+    if (result.error === "ACCESS_DENIED") return { error: "access_denied" };
+    if (result.error === "EMAIL_NOT_VERIFIED") return { error: "email_not_verified" };
     return { error: "invalid_credentials" };
   }
-
-  if (user.role !== "agent") {
-    return { error: "access_denied" };
-  }
-
-  const agent = { id: user.id, name: user.name, email: user.email, role: user.role, agency: user.agency || "", phoneDigest: user.phoneDigest || "" };
-  window.localStorage.setItem(SESSION_KEY, JSON.stringify(agent));
-  return { agent };
+  cacheAccount(result.account);
+  return { agent: result.account };
 }
 
 export async function resetAgentPassword(email, newPassword) {
@@ -65,27 +53,7 @@ function readPasswordOverrides() {
 }
 
 export async function registerAgent({ name, email, password }) {
-  await delay(500);
-  const normalizedEmail = email.trim().toLowerCase();
-  const allUsers = [...MOCK_USERS, ...getRegisteredAgents()];
-
-  if (allUsers.some((user) => user.email.toLowerCase() === normalizedEmail)) {
-    return { error: "email_in_use" };
-  }
-
-  const agent = {
-    id: `agent-${Date.now()}`,
-    name: name.trim(),
-    email: normalizedEmail,
-    password,
-    role: "agent",
-  };
-  const registeredAgents = [...getRegisteredAgents(), agent];
-  window.localStorage.setItem(REGISTERED_AGENTS_KEY, JSON.stringify(registeredAgents));
-
-  const session = { id: agent.id, name: agent.name, email: agent.email, role: agent.role };
-  window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  return { agent: session };
+  return registerVerifiedAgent({ name, email, password });
 }
 
 export async function signInWithGoogle({ email, name = "RentBridge Agent" }) {
@@ -169,38 +137,16 @@ export async function fingerprintAgentValue(value, purpose = "verification") {
 }
 
 export async function registerVerifiedAgent({ name, email, phone, password, agencyName = "", acceptedTerms = false }) {
-  await delay(300);
-  const normalizedEmail = String(email || "").trim().toLowerCase();
   const normalizedPhone = String(phone || "").replace(/\D/g, "");
-  const domain = normalizedEmail.split("@").at(-1);
-  if (!name?.trim() || !normalizedEmail.includes("@") || !normalizedPhone || !password || !acceptedTerms) return { error: "signup_failed" };
-  if (MOCK_DISPOSABLE_EMAIL_DOMAINS.includes(domain)) return { error: "signup_failed" };
-
-  try {
-    const registeredAgents = getRegisteredAgents();
-    if ([...MOCK_USERS, ...registeredAgents].some((user) => user.email.toLowerCase() === normalizedEmail)) return { error: "signup_failed" };
-    const phoneDigest = await fingerprintAgentValue(normalizedPhone, "phone");
-    if (registeredAgents.some((agent) => agent.phoneDigest && agent.phoneDigest === phoneDigest)) return { error: "signup_failed" };
-    const signupCount = Number(window.localStorage.getItem(MOCK_DEVICE_SIGNUP_COUNT_KEY) || 0);
-    if (!Number.isFinite(signupCount) || signupCount >= MOCK_DEVICE_SIGNUP_LIMIT) return { error: "signup_failed" };
-
-    const agent = {
-      id: `agent-${Date.now()}`,
-      name: name.trim(),
-      email: normalizedEmail,
-      password,
-      role: "agent",
-      agency: String(agencyName || "").trim(),
-      phoneDigest,
-    };
-    window.localStorage.setItem(REGISTERED_AGENTS_KEY, JSON.stringify([...registeredAgents, agent]));
-    window.localStorage.setItem(MOCK_DEVICE_SIGNUP_COUNT_KEY, String(signupCount + 1));
-    const session = { id: agent.id, name: agent.name, email: agent.email, role: "agent", agency: agent.agency, phoneDigest };
-    window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    return { agent: session };
-  } catch {
-    return { error: "signup_failed" };
-  }
+  if (!name?.trim() || !email?.trim() || normalizedPhone.length < 8 || normalizedPhone.length > 15 || !password || !acceptedTerms) return { error: "signup_failed" };
+  const result = await registerAccount({
+    name: name.trim(), email, password, role: "agent", phone: normalizedPhone,
+    agencyName: String(agencyName || "").trim(), acceptedTerms: true,
+  });
+  if (result.error) return { error: result.error === "EMAIL_IN_USE" ? "email_in_use" : "signup_failed" };
+  if (result.emailVerificationRequired) return { emailVerificationRequired: true };
+  cacheAccount(result.account);
+  return { agent: result.account };
 }
 
 function getRegisteredAgents() {
@@ -213,7 +159,7 @@ function getRegisteredAgents() {
 }
 
 export function logout() {
-  window.localStorage.removeItem(SESSION_KEY);
+  void revokeAccountSession();
 }
 
 export function getCurrentAgent() {
@@ -222,7 +168,9 @@ export function getCurrentAgent() {
 
   try {
     const agent = JSON.parse(session);
-    return agent?.role === "agent" ? agent : null;
+    if (agent?.role !== "agent") return null;
+    if (import.meta.env.PROD && agent.authSource !== "backend") return null;
+    return agent;
   } catch {
     logout();
     return null;
@@ -232,11 +180,11 @@ export function getCurrentAgent() {
 export function getAgentWorkspace(agentId) {
   const workspaces = readWorkspaces();
   const saved = workspaces[agentId];
-  const defaults = agentId === "agent-demo" ? DEMO_WORKSPACE : emptyWorkspace();
+  const defaults = emptyWorkspace();
   const workspace = { ...defaults, ...saved,
     profile: { ...defaults.profile, ...saved?.profile },
     settings: { ...defaults.settings, ...saved?.settings },
-    listings: saved?.listings ?? defaults.listings,
+    listings: (saved?.listings ?? defaults.listings).filter((listing) => !String(listing.id).startsWith("demo-listing-") && !String(listing.id).startsWith("mock-")),
     messages: saved?.messages ?? defaults.messages,
   };
   return JSON.parse(JSON.stringify(workspace));

@@ -1,6 +1,7 @@
-// Local prototype authentication. Replace with a secure backend before production.
+// Password registration and sign in use the backend. Profile and social helpers remain local prototype features.
 import { MOCK_USERS } from "../agent/mockUsers.js";
 import { isGoogleLinked, isMockGoogleEmail, setGoogleLinked } from "../auth/social/socialService.js";
+import { cacheAccount, loginAccount, registerAccount, revokeAccountSession } from "../auth/api.js";
 
 const ACCOUNTS_KEY = "rentbridge-registered-users";
 const SESSION_KEY = "rentbridge-user-session";
@@ -31,8 +32,9 @@ function findUserAccount(userId) {
 
 export function getCurrentUser() {
   try {
-    const value = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) || "null");
+    const value = JSON.parse(window.localStorage.getItem(SESSION_KEY) || window.sessionStorage.getItem(SESSION_KEY) || "null");
     if (value?.role !== "user") return null;
+    if (import.meta.env.PROD && value.authSource !== "backend") return null;
     return { ...value, ...readOverrides(PROFILE_OVERRIDES_KEY)[value.id], role: "user" };
   } catch {
     logoutUser();
@@ -40,30 +42,23 @@ export function getCurrentUser() {
   }
 }
 
-export function loginUser(email, password) {
-  const normalizedEmail = email.trim().toLowerCase();
-  const passwordOverrides = readOverrides(PASSWORD_OVERRIDES_KEY);
-  const profileOverrides = readOverrides(PROFILE_OVERRIDES_KEY);
-  const account = [...MOCK_USERS, ...readAccounts()].find((item) =>
-    item.role === "user" && item.email.toLowerCase() === normalizedEmail && (passwordOverrides[item.id] || item.password) === password,
-  );
-  const user = account && { ...account, ...profileOverrides[account.id] };
-  if (!user) return { error: "invalid_credentials" };
-  const session = { id: user.id, name: user.name, email: user.email, role: "user" };
-  window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  return { user: session };
+export async function loginUser(email, password) {
+  const result = await loginAccount(email, password, "user");
+  if (result.error) {
+    if (result.error === "ACCESS_DENIED") return { error: "access_denied" };
+    if (result.error === "EMAIL_NOT_VERIFIED") return { error: "email_not_verified" };
+    return { error: "invalid_credentials" };
+  }
+  cacheAccount(result.account);
+  return { user: result.account };
 }
 
-export function registerUser({ name, email, password }) {
-  const normalizedEmail = email.trim().toLowerCase();
-  if ([...MOCK_USERS, ...readAccounts()].some((account) => account.email.toLowerCase() === normalizedEmail)) {
-    return { error: "email_in_use" };
-  }
-  const account = { id: `user-${Date.now()}`, name: name.trim(), email: normalizedEmail, password, role: "user" };
-  window.localStorage.setItem(ACCOUNTS_KEY, JSON.stringify([...readAccounts(), account]));
-  const session = { id: account.id, name: account.name, email: account.email, role: "user" };
-  window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  return { user: session };
+export async function registerUser({ name, email, password }) {
+  const result = await registerAccount({ name, email, password, role: "user" });
+  if (result.error) return { error: result.error === "EMAIL_IN_USE" ? "email_in_use" : "registration_failed" };
+  if (result.emailVerificationRequired) return { emailVerificationRequired: true };
+  cacheAccount(result.account);
+  return { user: result.account };
 }
 
 export async function signInWithGoogle({ email, name = "RentBridge member" }) {
@@ -136,7 +131,7 @@ export function disconnectGoogleAccount(userId = getCurrentUser()?.id) {
 }
 
 export function logoutUser() {
-  window.sessionStorage.removeItem(SESSION_KEY);
+  void revokeAccountSession();
 }
 
 // Frontend prototype only: a real backend must hash passwords and verify all profile changes server-side.
@@ -154,7 +149,7 @@ export function updateUserProfile({ name }) {
     return { error: "storage_unavailable" };
   }
   const updated = { ...session, name: cleanName };
-  window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(updated));
+  window.localStorage.setItem(SESSION_KEY, JSON.stringify(updated));
   return { user: updated };
 }
 

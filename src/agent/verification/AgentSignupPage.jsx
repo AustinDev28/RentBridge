@@ -28,7 +28,13 @@ export default function AgentSignupPage() {
     try {
       const result = await registerVerifiedAgent(form);
       if (result.error) {
-        setError("We couldn't create your account. Check your details or try a different email and phone number.");
+        setError(result.error === "email_in_use"
+          ? "An account with this email already exists."
+          : "We couldn't create your account. Check your details and try again.");
+        return;
+      }
+      if (result.emailVerificationRequired) {
+        navigate("/verify-email", { replace: true, state: { email: form.email, role: "agent" } });
         return;
       }
       await getStatus(result.agent.id);
@@ -45,7 +51,7 @@ export default function AgentSignupPage() {
       <div className="av-auth-icon"><ShieldCheck size={25} aria-hidden="true" /></div>
       <p className="av-eyebrow">RENTBRIDGE FOR AGENTS</p>
       <h1 id="av-signup-title">Create your agent account</h1>
-      <p className="av-muted">Your agent account and verification details are saved in this browser.</p>
+      <p className="av-muted">Create an account to continue to agent verification.</p>
       {USE_SOCIAL_SIGNIN && <><GoogleSignInButton role="agent" onSuccess={async (newAgent) => { await getStatus(newAgent.id); navigate("/agent/verification", { replace: true }); }} /><SocialSignInDivider /></>}
       <form className="av-form" onSubmit={submit}>
         <label htmlFor="av-name">Full name</label>
@@ -63,6 +69,7 @@ export default function AgentSignupPage() {
         {error && <p className="av-error" role="alert">{error}</p>}
         <button className="av-primary" type="submit" disabled={busy}>{busy ? "Creating account…" : "Create account"}</button>
       </form>
+      <p className="av-auth-footer">Need to verify your email? <Link to="/verify-email" state={{ email: form.email, role: "agent" }}>Send a verification link</Link></p>
       <p className="av-auth-footer">Already have an account? <Link to="/agent/login">Sign in</Link></p>
     </section>
   </main>;

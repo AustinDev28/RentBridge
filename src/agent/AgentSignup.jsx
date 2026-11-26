@@ -12,6 +12,9 @@ export default function AgentSignup() {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [agencyName, setAgencyName] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -37,11 +40,11 @@ export default function AgentSignup() {
 
     setLoading(true);
     try {
-      const result = await registerAgent({ name, email, password });
+      const result = await registerAgent({ name, email, phone, password, agencyName, acceptedTerms });
       if (result.error === "email_in_use") {
         setError("An account with this email already exists.");
       } else if (result.error) {
-        setError("Unable to create your account. Please try again.");
+        setError("Check your name, email, phone number, password, and terms acceptance.");
       } else {
         navigate("/agent/dashboard", { replace: true });
       }
@@ -73,6 +76,12 @@ export default function AgentSignup() {
             required
           />
 
+          <label htmlFor="agent-signup-phone">Phone number</label>
+          <input id="agent-signup-phone" type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="Your phone number" required />
+
+          <label htmlFor="agent-signup-agency">Agency name <span>(optional)</span></label>
+          <input id="agent-signup-agency" autoComplete="organization" value={agencyName} onChange={(event) => setAgencyName(event.target.value)} />
+
           <label htmlFor="agent-signup-email">Email address</label>
           <input
             id="agent-signup-email"
@@ -83,6 +92,8 @@ export default function AgentSignup() {
             placeholder="you@example.com"
             required
           />
+
+          <label className="agent-terms-row"><input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} required /><span>I accept the <Link to="/terms" target="_blank" rel="noreferrer">Terms</Link> and <Link to="/privacy" target="_blank" rel="noreferrer">Privacy Policy</Link>.</span></label>
 
           <label htmlFor="agent-signup-password">Password</label>
           <div className="agent-password-field">

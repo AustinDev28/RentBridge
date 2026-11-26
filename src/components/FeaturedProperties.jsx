@@ -7,185 +7,6 @@ import "./FeaturedProperties.css";
 
 const PropertyMap = lazy(() => import("../shell/map/PropertyMap.jsx"));
 
-/* Property listing imagery. */
-
-// MOCK ONLY - replace with real backend before production
-// Approximate points use fixed per-property offsets so the mock never reveals an exact address.
-// --- Modern 2 Bedroom Apartment (Lekki Phase 1) ---
-import lekki1 from "../assets/properties/lekki-1.jpg";
-import lekki2 from "../assets/properties/lekki-2.jpg";
-import lekki3 from "../assets/properties/lekki-3.jpg";
-import lekki4 from "../assets/properties/lekki-4.jpg";
-
-// --- Luxury 3 Bedroom Duplex (Ikoyi) ---
-import ikoyi1 from "../assets/properties/ikoyi-1.jpg";
-import ikoyi2 from "../assets/properties/ikoyi-2.jpg";
-import ikoyi3 from "../assets/properties/ikoyi-3.jpg";
-
-// --- Spacious 1 Bedroom Apartment (Victoria Island) ---
-import vi1 from "../assets/properties/vi-1.jpg";
-import vi2 from "../assets/properties/vi-2.jpg";
-import vi3 from "../assets/properties/vi-3.jpg";
-
-// --- 4 Bedroom Terrace Duplex (Chevron, Lekki) ---
-import chevron1 from "../assets/properties/chevron-1.jpg";
-import chevron2 from "../assets/properties/chevron-2.jpg";
-import chevron3 from "../assets/properties/chevron-3.jpg";
-
-// --- Cozy Studio Apartment (Yaba) ---
-import yaba1 from "../assets/properties/yaba-1.jpg";
-import yaba2 from "../assets/properties/yaba-2.jpg";
-import yaba3 from "../assets/properties/yaba-3.jpg";
-
-// --- 5 Bedroom Detached Duplex (Banana Island) ---
-import banana1 from "../assets/properties/banana-1.jpg";
-import banana2 from "../assets/properties/banana-2.jpg";
-import banana3 from "../assets/properties/banana-3.jpg";
-import banana4 from "../assets/properties/banana-4.jpg";
-
-const SAMPLE_AGENT = {
-  id: "agent-demo",
-  name: "Kehinde Ade",
-  agency: "Bridge Homes Realty",
-  location: "Lagos, Nigeria",
-  bio: "Helping people find a place to call home. Ask me about viewings, property details, and the areas I serve.",
-};
-
-export const PROPERTIES = [
-  {
-    id: 1,
-    verified: true,
-    listingType: "rent", // "rent" or "sale"
-    category: "Flats", // matches the hero's Property Type dropdown
-    agentPhone: "+2348012345678",
-    agent: SAMPLE_AGENT,
-    title: "Modern 2 Bedroom Apartment",
-    location: "Lekki Phase 1, Lagos",
-    areaName: "Lekki",
-    approxLat: 6.4485,
-    approxLng: 3.4710,
-    showExactLocation: false,
-    price: 2500000,
-    beds: 2,
-    baths: 2,
-    sqft: 1000,
-    description:
-      "A bright, modern apartment with open-plan living, fitted kitchen, 24/7 power backup and secure gated parking.",
-    amenities: ["24/7 Power", "Gated Estate", "Parking", "Water Supply"],
-    images: [lekki1, lekki2, lekki3, lekki4],
-  },
-  {
-    id: 2,
-    verified: true,
-    listingType: "sale",
-    category: "Duplex",
-    agentPhone: "+2348012345678",
-    agent: SAMPLE_AGENT,
-    title: "Luxury 3 Bedroom Duplex",
-    location: "Ikoyi, Lagos",
-    areaName: "Victoria Island",
-    approxLat: 6.4401,
-    approxLng: 3.4279,
-    showExactLocation: false,
-    price: 185000000,
-    beds: 3,
-    baths: 3,
-    sqft: 3000,
-    description:
-      "Elegant duplex in the heart of Ikoyi with spacious bedrooms, a private balcony and round-the-clock security.",
-    amenities: ["Swimming Pool", "Gym", "CCTV", "Boys' Quarters"],
-    images: [ikoyi1, ikoyi2, ikoyi3],
-  },
-  {
-    id: 3,
-    verified: false,
-    listingType: "rent",
-    category: "Apartment",
-    agentPhone: "+2348012345678",
-    agent: SAMPLE_AGENT,
-    title: "Spacious 1 Bedroom Apartment",
-    location: "Victoria Island, Lagos",
-    areaName: "Victoria Island",
-    approxLat: 6.4294,
-    approxLng: 3.4197,
-    showExactLocation: false,
-    price: 1800000,
-    beds: 1,
-    baths: 1,
-    sqft: 800,
-    description:
-      "Compact and stylish apartment minutes from the business district. Ideal for professionals.",
-    amenities: ["Elevator", "Parking", "Fibre Internet"],
-    images: [vi1, vi2, vi3],
-  },
-  {
-    id: 4,
-    verified: true,
-    listingType: "sale",
-    category: "Duplex",
-    agentPhone: "+2348012345678",
-    agent: SAMPLE_AGENT,
-    title: "4 Bedroom Terrace Duplex",
-    location: "Chevron, Lekki, Lagos",
-    areaName: "Lekki",
-    approxLat: 6.4461,
-    approxLng: 3.4863,
-    showExactLocation: false,
-    price: 120000000,
-    beds: 4,
-    baths: 4,
-    sqft: 3500,
-    description:
-      "Family-sized terrace duplex with generous living areas, a private garden and a dedicated staff room.",
-    amenities: ["Garden", "Generator", "Security", "Staff Room"],
-    images: [chevron1, chevron2, chevron3],
-  },
-  {
-    id: 5,
-    verified: false,
-    listingType: "rent",
-    category: "Self Contain",
-    agentPhone: "+2348012345678",
-    agent: SAMPLE_AGENT,
-    title: "Cozy Studio Apartment",
-    location: "Yaba, Lagos",
-    areaName: "Yaba",
-    approxLat: 6.5106,
-    approxLng: 3.3698,
-    showExactLocation: false,
-    price: 1200000,
-    beds: 1,
-    baths: 1,
-    sqft: 500,
-    description:
-      "Efficient studio layout close to tech hubs and transport links, perfect for young professionals and students.",
-    amenities: ["Wi-Fi Ready", "Prepaid Meter", "Parking"],
-    images: [yaba1, yaba2, yaba3],
-  },
-  {
-    id: 6,
-    verified: true,
-    listingType: "sale",
-    category: "House",
-    agentPhone: "+2348012345678",
-    agent: SAMPLE_AGENT,
-    title: "5 Bedroom Detached Duplex",
-    location: "Banana Island, Lagos",
-    areaName: "Victoria Island",
-    approxLat: 6.4470,
-    approxLng: 3.4215,
-    showExactLocation: false,
-    price: 650000000,
-    beds: 5,
-    baths: 6,
-    sqft: 5200,
-    description:
-      "An expansive waterfront duplex with premium finishes, a home cinema and a private jetty view.",
-    amenities: ["Waterfront", "Home Cinema", "Smart Home", "24/7 Security"],
-    images: [banana1, banana2, banana3, banana4],
-  },
-];
-
 const naira = (n) => "₦" + n.toLocaleString("en-NG");
 
 const LISTING_LABEL = { rent: "For Rent", sale: "For Sale" };
@@ -285,6 +106,7 @@ function Slider({ images, alt, large = false, badge, badgeType, children }) {
             />
           ))}
         </div>
+        {count === 0 && <div className="slider__placeholder" role="img" aria-label={`${alt}: photo not available`}>Photo not available</div>}
 
         {/* Slider viewport for image batch type */}
         {badge && (
@@ -540,7 +362,7 @@ const EMPTY_SEARCH = { location: "", propertyType: "", minPrice: "", maxPrice: "
  * Pass this down from your hero search bar — see Home.jsx for the wiring.
  * Any field left as "" is ignored.
  */
-export default function FeaturedProperties({ properties = PROPERTIES, searchFilters, likedIds, onToggleLike, savedOnly = false, feedMode = false }) {
+export default function FeaturedProperties({ properties = [], searchFilters, likedIds, onToggleLike, savedOnly = false, feedMode = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -576,8 +398,7 @@ export default function FeaturedProperties({ properties = PROPERTIES, searchFilt
     if (!USE_PROPERTY_MAPS || feedMode || location.pathname !== "/properties") return;
     const propertyId = searchParams.get("property");
     if (!propertyId) return;
-    const requested = properties.find((property) => String(property.id) === propertyId)
-      || PROPERTIES.find((property) => String(property.id) === propertyId);
+    const requested = properties.find((property) => String(property.id) === propertyId);
     if (requested) setSelected(requested);
   }, [feedMode, location.pathname, searchParams, properties]);
 

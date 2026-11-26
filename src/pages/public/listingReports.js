@@ -1,8 +1,5 @@
-import { MOCK_USERS } from "../../agent/mockUsers.js";
-import { DEMO_WORKSPACE } from "../../agent/mockWorkspace.js";
+import { getPublicListings } from "../../auth/api.js";
 
-const WORKSPACE_KEY = "rentbridge-agent-workspaces";
-const REGISTERED_AGENTS_KEY = "rentbridge-registered-agents";
 const REPORTS_KEY = "rentbridge-listing-reports";
 
 function readJson(key, fallback) {
@@ -13,24 +10,16 @@ function readJson(key, fallback) {
   }
 }
 
-export function getReportableListings() {
-  const workspaces = readJson(WORKSPACE_KEY, {});
-  const registeredAgents = readJson(REGISTERED_AGENTS_KEY, []);
-  const agents = [...MOCK_USERS, ...(Array.isArray(registeredAgents) ? registeredAgents : [])];
-  const agentNames = new Map(agents.map((agent) => [agent.id, agent.name]));
-  const agentIds = new Set([...agents.map((agent) => agent.id), ...Object.keys(workspaces)]);
-
-  return [...agentIds].flatMap((agentId) => {
-    const savedListings = workspaces[agentId]?.listings;
-    const listings = savedListings ?? (agentId === "agent-demo" ? DEMO_WORKSPACE.listings : []);
-    return listings.map((listing) => ({
-      id: `${agentId}:${listing.id}`,
-      agentId,
-      agentName: agentNames.get(agentId) || "Property agent",
-      title: listing.title || "Untitled property",
-      location: listing.location || "Location not provided",
-    }));
-  });
+export async function getReportableListings() {
+  const result = await getPublicListings();
+  if (result.error) return [];
+  return (result.listings || []).map((listing) => ({
+    id: listing.id,
+    agentId: listing.agent?.id,
+    agentName: listing.agent?.name || "Property agent",
+    title: listing.title || "Untitled property",
+    location: listing.location || "Location not provided",
+  }));
 }
 
 export function saveListingReport(report) {

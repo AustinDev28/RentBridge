@@ -1,12 +1,19 @@
-import { getFollowedAgentIds, getUpdates, followAgent, unfollowAgent } from "../status/statusService.js";
-import { MOCK_AGENTS } from "./mock/mockAgents.js";
+import { getAgentProfile, getFollowedAgentIds, getUpdates, followAgent, unfollowAgent } from "../status/statusService.js";
+import { getPublicAgents } from "../auth/api.js";
 
 export async function getDirectoryAgents() {
   const posts = await getUpdates("all");
+  const remoteResult = await getPublicAgents();
   const following = getFollowedAgentIds();
-  return MOCK_AGENTS.map((agent) => ({
+  const agents = new Map();
+  posts.forEach((post) => agents.set(post.agentId, post.agent || getAgentProfile(post.agentId)));
+  (remoteResult.agents || []).forEach((agent) => {
+    const existing = agents.get(agent.id) || {};
+    agents.set(agent.id, { ...existing, ...agent });
+  });
+  return [...agents.values()].map((agent) => ({
     ...agent,
-    activePostCount: posts.filter((post) => post.agentId === agent.id).length,
+    activePostCount: Math.max(Number(agent.activePostCount || 0), posts.filter((post) => post.agentId === agent.id).length),
     following: following.includes(agent.id),
   }));
 }

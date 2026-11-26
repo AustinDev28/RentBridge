@@ -66,6 +66,7 @@ export default function VerificationPage() {
 
   useEffect(() => {
     if (!status) return;
+    if (status.contact?.phone) setPhoneNumber(status.contact.phone);
     setBusiness((current) => ({ ...current, agencyName: status.business?.agencyName || current.agencyName, registrationNumber: status.business?.registrationNumber || current.registrationNumber, officeAddress: status.business?.officeAddress || current.officeAddress, membershipNumber: status.business?.membershipNumber || current.membershipNumber, website: status.business?.website || current.website }));
     setIdentity((current) => ({ ...current, idType: status.identity?.idType || current.idType }));
   }, [status]);
@@ -81,6 +82,7 @@ export default function VerificationPage() {
           contact_required: "Verify your email and phone before submitting identity documents.",
           identity_required: "Identity verification must be approved before business verification.",
           storage_unavailable: "Progress could not be saved in this browser. Please try again.",
+          submission_locked: "This step is already submitted or approved.",
           invalid_submission: "Complete the required fields and choose valid files up to 5 MB.",
         };
         setError(messages[result.error] || "We couldn't save this step. Check your entries and try again.");
@@ -129,7 +131,7 @@ export default function VerificationPage() {
       <div className="av-card-heading"><div><p className="av-step-kicker">STEP 1</p><h2 id="av-contact-title">Confirm your contact details</h2><p>Confirm your email and the phone number supplied at sign-up.</p></div><StepStatus value={contact.status || "not_started"} /></div>
       {contact.status === "rejected" && <p className="av-rejection">{contact.reason || "Contact verification was rejected."}</p>}
       <div className="av-contact-actions">
-        <div><strong>Email confirmation</strong><p>{contact.emailVerified ? "Email confirmed." : "Email and phone confirmation are required before identity verification."}</p></div>
+        <div><strong>Email confirmation</strong><p>{contact.emailVerified ? "Email reviewed." : "Your registered email and phone number are reviewed together before identity verification."}</p></div>
         <div><strong>Phone confirmation</strong><p>{contact.phoneVerified ? "Phone number confirmed." : "Enter your phone number for confirmation."}</p><form className="av-phone-form" onSubmit={submitPhoneForm}><label htmlFor="av-contact-phone">Phone number</label><input id="av-contact-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="+234 801 234 5678" value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} disabled={contact.phoneVerified} required /><button className="av-secondary" type="submit" disabled={busy || contact.phoneVerified}>{contact.phoneVerified ? "Phone confirmed" : contact.status === "pending_review" ? "Update phone number" : "Submit phone number"}</button></form></div>
       </div>
       <div className="av-card-footer"><button className="av-secondary" type="button" onClick={() => run(() => refresh(), "Your progress is saved. You can continue later.")}>Save and continue later</button>{contact.emailVerified && contact.phoneVerified && <StepStatus value="approved" />}</div>
@@ -138,7 +140,7 @@ export default function VerificationPage() {
     <section className="av-card" aria-labelledby="av-identity-title">
       <div className="av-card-heading"><div><p className="av-step-kicker">STEP 2</p><h2 id="av-identity-title">Verify your identity</h2><p>Review usually takes up to 24 hours.</p></div><StepStatus value={identityStatus.status || "not_started"} /></div>
       {identityStatus.status === "rejected" && <div className="av-rejection"><p>{identityStatus.reason || "Identity verification was rejected."}</p><button className="av-secondary" type="button" onClick={() => document.getElementById("av-id-type")?.focus()}>Resubmit</button></div>}
-      <p className="av-privacy-note"><ShieldCheck size={18} aria-hidden="true" /><span>Why we ask: identity checks help protect clients from impersonation and scams. Verification details, document file names, and a one-way duplicate-check fingerprint are saved in this browser. Raw ID numbers and document contents are not saved.</span></p>
+      <p className="av-privacy-note"><ShieldCheck size={18} aria-hidden="true" /><span>Why we ask: identity checks help protect clients from impersonation and scams. Your ID number is converted to a protected duplicate-check fingerprint. Uploaded documents are encrypted before storage and removed after review.</span></p>
       {identityStatus.status === "approved" ? <p className="av-success-note" role="status">Your identity is approved. You can publish up to 2 posts per day.</p> : <form className="av-form" onSubmit={submitIdentityForm}>
         <label htmlFor="av-id-type">ID type</label><select id="av-id-type" value={identity.idType} onChange={(event) => setIdentity((current) => ({ ...current, idType: event.target.value }))} disabled={busy || identityStatus.status === "pending_review"}>{VERIFICATION_ID_TYPES.map((type) => <option key={type}>{type}</option>)}</select>
         <label htmlFor="av-id-number">ID number <small>(used only to check for duplicates; never saved as entered)</small></label><input id="av-id-number" autoComplete="off" value={identity.idNumber} onChange={(event) => setIdentity((current) => ({ ...current, idNumber: event.target.value }))} disabled={busy || identityStatus.status === "pending_review"} required />
@@ -160,7 +162,7 @@ export default function VerificationPage() {
         <label htmlFor="av-membership">Professional membership number <small>(optional)</small></label><input id="av-membership" value={business.membershipNumber} onChange={(event) => setBusiness((current) => ({ ...current, membershipNumber: event.target.value }))} disabled={busy || level < 2 || businessStatus.status === "pending_review"} />
         <label htmlFor="av-website">Website or social page <small>(optional)</small></label><input id="av-website" type="url" placeholder="https://" value={business.website} onChange={(event) => setBusiness((current) => ({ ...current, website: event.target.value }))} disabled={busy || level < 2 || businessStatus.status === "pending_review"} />
         <FileField id="av-business-document" label="Registration document" file={business.documentFile} onChange={(file) => setBusiness((current) => ({ ...current, documentFile: file }))} />
-        <small className="av-muted">Business verification details and the document file name are saved in this browser.</small>
+        <small className="av-muted">Your business details and registration document are submitted for review. Uploaded documents are encrypted before storage and removed after review.</small>
         <div className="av-card-footer"><button className="av-secondary" type="button" disabled={busy} onClick={() => saveForLater("business", business)}>Save and continue later</button><button className="av-primary" type="submit" disabled={busy || level < 2 || businessStatus.status === "pending_review"}>{businessStatus.status === "rejected" ? "Resubmit business" : "Submit business"}</button></div>
       </form>}
     </section>

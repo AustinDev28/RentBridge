@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { getCurrentUser } from "./userAuthService.js";
+import { refreshAccountSession } from "../auth/api.js";
 
 const UserPreferencesContext = createContext(null);
 
 export function UserPreferencesProvider({ children }) {
-  const [user, setUserState] = useState(() => getCurrentUser());
+  const [user, setUserState] = useState(() => import.meta.env.DEV ? getCurrentUser() : null);
   const [theme, setThemeState] = useState("light");
 
   const setUser = useCallback((nextUser) => {
@@ -12,6 +13,16 @@ export function UserPreferencesProvider({ children }) {
   }, []);
 
   const setTheme = useCallback(() => setThemeState("light"), []);
+
+  useEffect(() => {
+    let active = true;
+    refreshAccountSession().then((result) => {
+      if (active && result.account?.role === "user") setUserState(result.account);
+      if (active && result.account?.role === "agent") setUserState(null);
+      if (active && !result.account && ["UNAUTHENTICATED", "EMAIL_NOT_VERIFIED"].includes(result.error)) setUserState(null);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.userTheme = theme;

@@ -1,16 +1,11 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Search, SlidersHorizontal, ChevronDown } from "lucide-react";
 import "./Properties.css";
-import FeaturedProperties, { PROPERTIES } from "./FeaturedProperties";
+import FeaturedProperties from "./FeaturedProperties";
+import { getPublicListings } from "../auth/api.js";
 
 const BEDROOM_OPTIONS = ["1", "2", "3", "4+"];
 const AMENITIES = ["Parking", "Generator", "Swimming Pool"];
-
-/* Fixed list for const rentals types */
-const PROPERTY_TYPES = ["Flats", "Self Contain", "Apartment", "Duplex", "House"];
-
-/* Section for constant location*/
-const LOCATIONS = [...new Set(PROPERTIES.map((p) => p.location.split(",")[0].trim()))].sort();
 
 const PRICE_STEPS = [400000, 1000000, 2000000, 5000000, 10000000, 50000000, 100000000, 500000000, 700000000];
 
@@ -24,6 +19,39 @@ function CheckboxRow({ label, checked, onChange }) {
 }
 
 export default function Properties() {
+  const [serverProperties, setServerProperties] = useState([]);
+  const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getPublicListings().then((result) => {
+      if (!active) return;
+      if (result.error) {
+        setLoadError(true);
+        return;
+      }
+
+
+      const listings = (result.listings || []).map((listing) => ({
+        ...listing,
+        verified: Boolean(listing.agent?.verified),
+        agentPhone: listing.contactPhone || listing.agent?.phone || "",
+        agent: listing.agent ? {
+          ...listing.agent,
+          agency: listing.agent.agency || "Independent agent",
+          bio: "Contact this agent for more information about the listing.",
+        } : undefined,
+        areaName: listing.location.split(",")[0].trim(),
+        images: [],
+      }));
+      setServerProperties(listings);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const properties = serverProperties;
+  const propertyTypes = useMemo(() => [...new Set(serverProperties.map((item) => item.category))].sort(), [serverProperties]);
+  const locations = useMemo(() => [...new Set(properties.map((item) => item.location.split(",")[0].trim()))].sort(), [properties]);
   // --- Top search bar (location/price apply when "Search" is clicked) ---
   const [location, setLocation] = useState("");
   const [minPrice, setMinPrice] = useState("");
@@ -74,7 +102,7 @@ export default function Properties() {
   const filteredProperties = useMemo(() => {
     const s = appliedSearch || { location: "", minPrice: "", maxPrice: "" };
 
-    let result = PROPERTIES.filter((p) => {
+    let result = properties.filter((p) => {
       // Top search bar: location (substring match against the full address)
       if (s.location && !p.location.toLowerCase().includes(s.location.toLowerCase())) {
         return false;
@@ -115,7 +143,7 @@ export default function Properties() {
     }
 
     return result;
-  }, [appliedSearch, selectedTypes, selectedBeds, selectedAmenities, sidebarMinPrice, sidebarMaxPrice, sortBy]);
+  }, [properties, appliedSearch, selectedTypes, selectedBeds, selectedAmenities, sidebarMinPrice, sidebarMaxPrice, sortBy]);
 
   return (
     <div className="rb-container">
@@ -127,7 +155,7 @@ export default function Properties() {
           <label htmlFor="rb-location">Location</label>
           <select id="rb-location" value={location} onChange={(e) => setLocation(e.target.value)}>
             <option value="">All Locations</option>
-            {LOCATIONS.map((l) => (
+            {locations.map((l) => (
               <option key={l} value={l}>{l}</option>
             ))}
           </select>
@@ -143,7 +171,7 @@ export default function Properties() {
             <option value="">
               {selectedTypes.length > 1 ? `${selectedTypes.length} types selected` : "Any Type"}
             </option>
-            {PROPERTY_TYPES.map((t) => (
+            {propertyTypes.map((t) => (
               <option key={t} value={t}>{t}</option>
             ))}
           </select>
@@ -174,7 +202,7 @@ export default function Properties() {
         </button>
       </form>
       <p className="rb-search-hint">
-        Rentals currently range ₦1.2M–₦7M/year, sales range ₦120M–₦650M — a price range outside
+        Rentals currently range ₦800k–₦7M/year, sales range ₦120M–₦650M — a price range outside
         that won't match any listing yet.
       </p>
 
@@ -187,7 +215,7 @@ export default function Properties() {
 
           <div className="rb-filter-group">
             <h4>Property Type</h4>
-            {PROPERTY_TYPES.map((t) => (
+            {propertyTypes.map((t) => (
               <CheckboxRow key={t} label={t} checked={selectedTypes.includes(t)} onChange={() => toggle(selectedTypes, setSelectedTypes, t)} />
             ))}
           </div>
@@ -227,7 +255,7 @@ export default function Properties() {
 
         <section>
           <div className="rb-results-head">
-            <h3>{filteredProperties.length} Properties Found</h3>
+            <div><h3>{filteredProperties.length} Properties Found</h3>{loadError && <p role="status">Live listings could not be loaded. Please try again later.</p>}</div>
             <div className="rb-results-actions">
               <button
                 type="button"

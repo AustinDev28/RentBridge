@@ -1,7 +1,4 @@
-// MOCK ONLY - replace with a real backend before production.
-// Production needs server-side expiry (TTL or scheduled job), EXIF stripping on uploads,
-// and rate limiting. Browser storage cannot enforce these safely.
-import { MOCK_AGENTS, MOCK_POSTS } from "./mock/mockPosts.js";
+// Legacy feed posts remain browser-stored until their API migration is implemented.
 import { isExpired } from "./utils/expiry.js";
 import { stripLegacyFeedComments, stripLegacyPostCommentCounts } from "./utils/legacyCommentCleanup.js";
 import { getAgentWorkspace, getCurrentAgent } from "../agent/authService.js";
@@ -18,7 +15,11 @@ const read = (key, fallback) => {
 };
 function allPosts() {
   let posts = read(POSTS_KEY, null);
-  if (!Array.isArray(posts)) { posts = MOCK_POSTS; window.localStorage.setItem(POSTS_KEY, JSON.stringify(posts)); }
+  if (!Array.isArray(posts)) { posts = []; window.localStorage.setItem(POSTS_KEY, JSON.stringify(posts)); }
+  else if (posts.some((post) => String(post.id).startsWith("mock-") || post.isDemo)) {
+    posts = posts.filter((post) => !String(post.id).startsWith("mock-") && !post.isDemo);
+    window.localStorage.setItem(POSTS_KEY, JSON.stringify(posts));
+  }
   if (posts.some((post) => Object.prototype.hasOwnProperty.call(post, "commentCount"))) {
     posts = stripLegacyPostCommentCounts(posts);
     window.localStorage.setItem(POSTS_KEY, JSON.stringify(posts));
@@ -78,7 +79,10 @@ export async function incrementCtaTap(id) { const posts=allPosts(); savePosts(po
 export function getFeedState() { const current = state(); return isSignedIn() ? current : { ...current, follows: [] }; }
 export function getAgent(agentId) { return agentFor(agentId); }
 function agentFor(id) {
-  const agent = MOCK_AGENTS.find((item) => item.id === id) || (id ? { id, name: "RentBridge Agent", agency: "Independent agent", verified: false } : null);
+  const currentAgent = getCurrentAgent();
+  const agent = currentAgent?.id === id
+    ? { id, name: currentAgent.name, agency: currentAgent.agency || "Independent agent", verified: false }
+    : (id ? { id, name: "RentBridge Agent", agency: "Independent agent", verified: false } : null);
   if (!agent || !USE_AGENT_VERIFICATION) return agent;
   return { ...agent, verified: getVerificationSnapshot(id).level >= 3 };
 }

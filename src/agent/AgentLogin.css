@@ -145,3 +145,6 @@
 @media (max-width: 480px) {
   .agent-login-card { padding: 28px 22px; }
 }
+.agent-terms-row { display: flex; align-items: flex-start; gap: 9px; margin-top: 13px; color: #526073; font-size: .82rem; line-height: 1.5; }
+.agent-terms-row input { width: 17px; height: 17px; flex: 0 0 auto; margin: 2px 0 0; accent-color: #2563eb; }
+.agent-terms-row a { color: #1d4ed8; font-weight: 700; }

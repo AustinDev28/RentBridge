@@ -1,8 +1,5 @@
-import { PROPERTIES } from "../components/FeaturedProperties.jsx";
-import { getCurrentAgent, getAgentWorkspace } from "../agent/authService.js";
 import { getUpdates } from "../status/statusService.js";
 import { MOCK_AREAS } from "./mock/mockAreas.js";
-import { MOCK_PROPERTY_POINTS } from "./map/mock/mockPropertyLocations.js";
 import { MAP_CONFIG, getMapStyle } from "./map/mapConfig.js";
 import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 
@@ -10,36 +7,14 @@ const mapStates = new WeakMap();
 const PROPERTY_SOURCE = "rb-property-points";
 const CLUSTER_LAYER = "rb-property-clusters";
 
-function areaForLocation(location = "") {
-  const value = String(location).toLowerCase();
-  if (value.includes("banana island") || value.includes("victoria island") || value.includes("ikoyi")) return "Victoria Island";
-  if (value.includes("chevron") || value.includes("lekki")) return "Lekki";
-  if (value.includes("ikeja")) return "Ikeja";
-  if (value.includes("yaba")) return "Yaba";
-  if (value.includes("ajah")) return "Ajah";
-  if (value.includes("surulere")) return "Surulere";
-  return "";
-}
-
-function agentListings() {
-  const agent = getCurrentAgent();
-  if (!agent) return [];
-  return (getAgentWorkspace(agent.id).listings || []).filter((listing) => /^(active|available)$/i.test(listing.status || ""));
-}
-
 export async function getMapAreas(type = "rent") {
   const normalizedType = type === "buy" ? "buy" : "rent";
   const [updates] = await Promise.all([getUpdates(normalizedType)]);
-  const customListings = agentListings();
-  const listings = [...PROPERTIES, ...customListings.filter((item) => !PROPERTIES.some((property) => property.title === item.title && property.location === item.location))];
 
   return MOCK_AREAS.map((area) => ({
     ...area,
     updateCount: updates.filter((post) => post.area === area.name).length,
-    listingCount: listings.filter((listing) => {
-      const listingType = listing.listingType === "sale" ? "buy" : listing.listingType;
-      return listingType === normalizedType && areaForLocation(listing.location) === area.name;
-    }).length,
+    listingCount: 0,
   }));
 }
 
@@ -47,60 +22,12 @@ function normalizedListingType(value) {
   return value === "sale" ? "buy" : value === "rent" ? "rent" : "buy";
 }
 
-function isInsideBounds(bounds, lat, lng) {
-  if (!bounds) return true;
-  const normalizedBounds = Array.isArray(bounds) && Array.isArray(bounds[0])
-    ? [bounds[0][0], bounds[0][1], bounds[1][0], bounds[1][1]]
-    : bounds;
-  const [west, south, east, north] = Array.isArray(normalizedBounds)
-    ? normalizedBounds
-    : [normalizedBounds.west, normalizedBounds.south, normalizedBounds.east, normalizedBounds.north];
-  if ([west, south, east, north].some((value) => !Number.isFinite(value))) return true;
-  const insideLng = west <= east ? lng >= west && lng <= east : lng >= west || lng <= east;
-  return insideLng && lat >= south && lat <= north;
-}
-
-function publicPropertyLocation(property) {
-  const point = MOCK_PROPERTY_POINTS[property.id];
-  const location = {
-    id: property.id,
-    title: property.title,
-    location: property.location,
-    price: property.price,
-    beds: property.beds,
-    images: property.images,
-    listingType: property.listingType,
-    showExactLocation: property.showExactLocation === true,
-    areaName: property.areaName || areaForLocation(property.location),
-    approxLat: point ? point.exactLat + point.offsetLat : property.approxLat,
-    approxLng: point ? point.exactLng + point.offsetLng : property.approxLng,
-  };
-
-  // Exact location disclosure must be enforced by the server in production; this client mock only returns exact coordinates when explicitly enabled.
-  if (property.showExactLocation === true && point) {
-    location.exactLat = point.exactLat;
-    location.exactLng = point.exactLng;
-  } else {
-    delete location.exactLat;
-    delete location.exactLng;
-  }
-  return location;
-}
-
 export async function getPropertyLocations({ type, bounds } = {}) {
-  const normalizedType = type === "rent" || type === "buy" ? type : "all";
-  return PROPERTIES.map(publicPropertyLocation).filter((property) => {
-    const lat = property.showExactLocation ? property.exactLat : property.approxLat;
-    const lng = property.showExactLocation ? property.exactLng : property.approxLng;
-    return (normalizedType === "all" || normalizedListingType(property.listingType) === normalizedType)
-      && Number.isFinite(lat) && Number.isFinite(lng)
-      && isInsideBounds(bounds, lat, lng);
-  });
+  return [];
 }
 
 export async function getPropertyLocation(id) {
-  const property = PROPERTIES.find((item) => String(item.id) === String(id));
-  return property ? publicPropertyLocation(property) : null;
+  return null;
 }
 
 function formatPriceLabel(property) {

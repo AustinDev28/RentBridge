@@ -1,13 +1,14 @@
-// MOCK ONLY - replace with a real backend before production.
+// Legacy accounts still use browser storage; backend-authenticated status posts use the API.
 // Real push notifications need a backend, a service worker, and Web Push.
 import { getAgentWorkspace, getCurrentAgent } from "../agent/authService.js";
 import { getCurrentUser } from "../user/userAuthService.js";
 import { getUserSettings } from "../user/userSettings.js";
-import { MOCK_STATUS_AGENTS, MOCK_STATUS_AREAS, MOCK_STATUS_POSTS } from "./mock/mockStatus.js";
+import { STATUS_AREAS } from "./areaCatalog.js";
 import { isStatusExpired } from "./utils/statusTime.js";
 import { deleteStatusMedia, resolveStatusMedia, saveStatusMedia } from "./mediaStore.js";
 import { getPostingAccess, getVerificationSnapshot, isAgentPublic, recordPublishedPost } from "../agent/verification/verificationService.js";
 import { USE_AGENT_VERIFICATION } from "../agent/verification/config.js";
+import { createAgentStatus, deleteAgentStatus, getAgentStatuses, getPublicStatuses, markAgentStatusViewed, recordAgentStatusAction } from "../auth/api.js";
 
 const STORE_KEY = "rentbridge-status-store";
 const delay = () => new Promise((resolve) => window.setTimeout(resolve, 140));
@@ -33,11 +34,10 @@ function getViewerId() {
 
 function allPosts(store = readStore()) {
   if (!Array.isArray(store.posts)) {
-    store.posts = MOCK_STATUS_POSTS.map((post) => ({ ...post }));
-    store.posts.forEach((post) => {
-      if (post.mockSeenByVisitor) store.seenByPost[post.id] = ["visitor-guest"];
-      delete post.mockSeenByVisitor;
-    });
+    store.posts = [];
+    writeStore(store);
+  } else if (store.posts.some((post) => post.isDemo || /^(mock-|simulated-)/.test(String(post.id)))) {
+    store.posts = store.posts.filter((post) => !post.isDemo && !/^(mock-|simulated-)/.test(String(post.id)));
     writeStore(store);
   }
   return store.posts;
@@ -68,14 +68,13 @@ function listingIsUnavailable(post) {
 }
 
 export function getAgentProfile(agentId) {
-  const mockAgent = MOCK_STATUS_AGENTS.find((agent) => agent.id === agentId);
   const currentAgent = getCurrentAgent();
   let profile;
   if (currentAgent?.id === agentId) {
     const workspace = getAgentWorkspace(agentId);
-    profile = { ...mockAgent, ...workspace.profile, id: agentId, name: workspace.profile.name || currentAgent.name, agency: workspace.profile.agency || mockAgent?.agency || "Independent agent", area: workspace.profile.area || mockAgent?.area || "Lekki" };
+    profile = { ...workspace.profile, id: agentId, name: workspace.profile.name || currentAgent.name, agency: workspace.profile.agency || "Independent agent", phone: workspace.profile.phone || currentAgent.phone || "", area: workspace.profile.area || "" };
   } else {
-    profile = mockAgent || { id: agentId, name: "RentBridge Agent", agency: "Independent agent", verified: false, location: "Lagos", phone: "+2348012345678" };
+    profile = { id: agentId, name: "RentBridge Agent", agency: "Independent agent", verified: false, location: "" };
   }
   if (!USE_AGENT_VERIFICATION) return profile;
   const verification = getVerificationSnapshot(agentId);
@@ -83,35 +82,33 @@ export function getAgentProfile(agentId) {
 }
 
 function postArea(post) {
-  if (typeof post.area === "string" && MOCK_STATUS_AREAS.some((area) => area.name === post.area)) return post.area;
-  const mockArea = MOCK_STATUS_POSTS.find((item) => item.id === post.id)?.area;
-  if (mockArea) return mockArea;
+  if (typeof post.area === "string" && STATUS_AREAS.some((area) => area.name === post.area)) return post.area;
   const location = String(post.location || "").toLowerCase();
-  const matchingArea = MOCK_STATUS_AREAS.find((area) => location.includes(area.name.toLowerCase()));
-  return matchingArea?.name || getAgentProfile(post.agentId).area || "Lekki";
+  const matchingArea = STATUS_AREAS.find((area) => location.includes(area.name.toLowerCase()));
+  return matchingArea?.name || getAgentProfile(post.agentId).area || "";
 }
 
 function normalizePostArea(post) {
-  const mockSize = MOCK_STATUS_POSTS.find((item) => item.id === post.id)?.sqft;
   const area = postArea(post);
   const savedLocation = typeof post.location === "string" ? post.location.trim() : "";
   const savedArea = typeof post.area === "string" ? post.area.trim() : "";
   const location = savedLocation || savedArea || getAgentProfile(post.agentId).location || area || "Lagos, Nigeria";
-  return { ...post, location, area, sqft: Number(post.sqft ?? (typeof post.area === "number" ? post.area : mockSize || 0)) };
+  return { ...post, location, area, sqft: Number(post.sqft ?? (typeof post.area === "number" ? post.area : 0)) };
 }
 
 export async function getAreas() {
   await delay();
   const store = readStore();
   const posts = refreshExpiry(allPosts(store), store);
+  const remoteResult = await getPublicStatuses();
   const counts = new Map();
-  posts.filter((post) => post.status === "active" && !listingIsUnavailable(post)).forEach((post) => {
+  [...posts.filter((post) => post.status === "active" && !listingIsUnavailable(post)), ...(remoteResult.statuses || [])].forEach((post) => {
     const name = postArea(post);
-    if (!MOCK_STATUS_AREAS.some((area) => area.name === name)) return;
+    if (!STATUS_AREAS.some((area) => area.name === name)) return;
     if (!counts.has(name)) counts.set(name, new Set());
     counts.get(name).add(post.agentId);
   });
-  return MOCK_STATUS_AREAS.map((area) => ({ ...area, count: counts.get(area.name)?.size || 0 }));
+  return STATUS_AREAS.map((area) => ({ ...area, count: counts.get(area.name)?.size || 0 }));
 }
 
 export async function getUpdates(filter = "all") {
@@ -124,7 +121,7 @@ export async function getUpdates(filter = "all") {
   const options = typeof filter === "object" && filter !== null
     ? { area: filter.area || "", type: filter.type || "all" }
     : { area: "", type: filter };
-  return Promise.all(posts
+  const localPosts = await Promise.all(posts
     .filter((post) => post.status === "active" && !listingIsUnavailable(post) && !muted.includes(post.agentId) && isAgentPublic(post.agentId))
     .filter((post) => options.type === "all" || (options.type === "following" ? following.includes(post.agentId) : post.type === options.type))
     .filter((post) => !options.area || options.area === "all" || postArea(post) === options.area)
@@ -132,7 +129,21 @@ export async function getUpdates(filter = "all") {
       const seenByIds = store.seenByPost[post.id] || [];
       return resolveStatusMedia({ ...normalizePostArea(post), seen: seenByIds.includes(viewerId), seenByCount: Math.max(post.viewCount || 0, seenByIds.length), agent: getAgentProfile(post.agentId) });
     })
-  ).then((resolved) => resolved.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+  );
+  const remoteResult = await getPublicStatuses();
+  const remotePosts = (remoteResult.statuses || [])
+    .filter((post) => !muted.includes(post.agentId))
+    .filter((post) => options.type === "all" || (options.type === "following" ? following.includes(post.agentId) : post.type === options.type))
+    .filter((post) => !options.area || options.area === "all" || postArea(post) === options.area)
+    .map((post) => ({
+      ...normalizePostArea(post),
+      seen: (store.seenByPost[post.id] || []).includes(viewerId),
+      seenByCount: Math.max(post.viewCount || 0, (store.seenByPost[post.id] || []).length),
+      agent: { ...post.agent, verified: post.agent.verified ?? getAgentProfile(post.agentId).verified },
+    }));
+  const remoteIds = new Set(remotePosts.map((post) => post.id));
+  return [...remotePosts, ...localPosts.filter((post) => !remoteIds.has(post.id))]
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
 export async function getRecentlyActiveAgents({ area = "", type = "all" } = {}) {
@@ -151,8 +162,17 @@ export async function getRecentlyActiveAgents({ area = "", type = "all" } = {}) 
       const current = latestByAgent.get(post.agentId);
       if (!current || new Date(post.createdAt) > new Date(current.createdAt)) latestByAgent.set(post.agentId, post);
     });
+  const remoteResult = await getPublicStatuses();
+  (remoteResult.statuses || [])
+    .filter((post) => !muted.includes(post.agentId))
+    .filter((post) => (!area || area === "all" || postArea(post) === area)
+      && (type === "all" || (type === "following" ? following.includes(post.agentId) : post.type === type)))
+    .forEach((post) => {
+      const current = latestByAgent.get(post.agentId);
+      if (!current || new Date(post.createdAt) > new Date(current.createdAt)) latestByAgent.set(post.agentId, post);
+    });
   return [...latestByAgent.values()].sort((first, second) => new Date(second.createdAt) - new Date(first.createdAt))
-    .map((post) => ({ agent: getAgentProfile(post.agentId), area: postArea(post), type: post.type, createdAt: post.createdAt }));
+    .map((post) => ({ agent: { ...getAgentProfile(post.agentId), ...post.agent }, area: postArea(post), type: post.type, createdAt: post.createdAt }));
 }
 
 export function getFollowedAgentIds() {
@@ -169,36 +189,41 @@ export async function getMutedUpdates() {
   const store = readStore();
   const posts = refreshExpiry(allPosts(store), store);
   const muted = store.mutedByUser[getViewerId()] || [];
-  const mutedPosts = posts.filter((post) => post.status === "active" && muted.includes(post.agentId) && !listingIsUnavailable(post) && isAgentPublic(post.agentId))
+  const localMutedPosts = posts.filter((post) => post.status === "active" && muted.includes(post.agentId) && !listingIsUnavailable(post) && isAgentPublic(post.agentId))
     .map(async (post) => resolveStatusMedia({ ...post, agent: getAgentProfile(post.agentId), seenByCount: Math.max(post.viewCount || 0, (store.seenByPost[post.id] || []).length) }));
-  return Promise.all(mutedPosts).then((resolved) => resolved.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
-}
-
-// Demo sample posts remain available in a separate preview section after their 24-hour window.
-export async function getDemoUpdates() {
-  await delay();
-  const store = readStore();
-  const posts = refreshExpiry(allPosts(store), store);
-  const viewerId = getViewerId();
-  return Promise.all(posts
-    .filter((post) => (post.isDemo || post.id.startsWith("mock-")) && post.status === "expired" && !listingIsUnavailable(post) && isAgentPublic(post.agentId))
-    .map(async (post) => {
-      const seenByIds = store.seenByPost[post.id] || [];
-      return resolveStatusMedia({ ...normalizePostArea(post), isDemo: true, seen: seenByIds.includes(viewerId), seenByCount: Math.max(post.viewCount || 0, seenByIds.length), agent: getAgentProfile(post.agentId) });
-    })
-  ).then((resolved) => resolved.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+  const resolvedLocal = await Promise.all(localMutedPosts);
+  const remoteResult = await getPublicStatuses();
+  const remoteMuted = (remoteResult.statuses || []).filter((post) => muted.includes(post.agentId)).map((post) => ({
+    ...normalizePostArea(post),
+    seen: (store.seenByPost[post.id] || []).includes(getViewerId()),
+    seenByCount: Math.max(post.viewCount || 0, (store.seenByPost[post.id] || []).length),
+  }));
+  const remoteIds = new Set(remoteMuted.map((post) => post.id));
+  return [...remoteMuted, ...resolvedLocal.filter((post) => !remoteIds.has(post.id))]
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
 export async function getMyStatuses(agentId) {
   await delay();
   const store = readStore();
   const posts = refreshExpiry(allPosts(store), store);
-  const mine = posts.filter((post) => post.agentId === agentId && post.status !== "removed")
-    .map(async (post) => resolveStatusMedia({ ...post, seenByCount: Math.max(post.viewCount || 0, (store.seenByPost[post.id] || []).length) }));
-  return Promise.all(mine).then((resolved) => resolved.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+  let mine = await Promise.all(posts.filter((post) => post.agentId === agentId && post.status !== "removed")
+    .map(async (post) => resolveStatusMedia({ ...post, seenByCount: Math.max(post.viewCount || 0, (store.seenByPost[post.id] || []).length) })));
+  if (getCurrentAgent()?.authSource === "backend") {
+    const result = await getAgentStatuses();
+    if (result.statuses) {
+      const remoteIds = new Set(result.statuses.map((post) => post.id));
+      mine = [...result.statuses, ...mine.filter((post) => !remoteIds.has(post.id))];
+    }
+  }
+  return mine.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
 export async function markSeen(postId) {
+  if (/^[0-9a-f-]{36}$/i.test(postId)) {
+    await markAgentStatusViewed(postId);
+    return { id: postId };
+  }
   const store = readStore();
   const posts = allPosts(store);
   const post = posts.find((item) => item.id === postId);
@@ -215,6 +240,10 @@ export async function markSeen(postId) {
 
 export async function recordStatusAction(postId, action) {
   if (!["propertyTapCount", "contactTapCount"].includes(action)) return;
+  if (/^[0-9a-f-]{36}$/i.test(postId)) {
+    await recordAgentStatusAction(postId, action);
+    return;
+  }
   const store = readStore();
   const posts = allPosts(store);
   const target = posts.find((post) => post.id === postId);
@@ -290,6 +319,17 @@ export async function createPost(data) {
   // In production, verification, suspension, and posting limits must be enforced on the server.
   const access = await getPostingAccess(data.agentId);
   if (!access.allowed) return { error: access.reason };
+  if (getCurrentAgent()?.authSource === "backend") {
+    const result = await createAgentStatus(data);
+    if (result.error === "LISTING_UNAVAILABLE") return { error: "listing_unavailable" };
+    if (result.error === "STATUS_LIMIT") return { error: "limit" };
+    if (result.error) return { error: result.error === "NETWORK_ERROR" ? "network_error" : "invalid_media" };
+    const store = readStore();
+    addNotificationsForFollowers({ ...result.status, imageUrl: result.status.mediaUrl }, store);
+    writeStore(store);
+    await recordPublishedPost(data.agentId, result.status.id);
+    return { post: result.status };
+  }
   await delay();
   const store = readStore();
   const posts = allPosts(store);
@@ -316,7 +356,7 @@ export async function createPost(data) {
     propertyType: listing.category || "Property",
     area: (typeof listing.area === "string" && listing.area) || postArea({ location: listing.location, agentId: data.agentId }),
     sqft: Number(listing.sqft || 0),
-    agentPhone: getAgentProfile(data.agentId).phone || "+2348012345678",
+    agentPhone: getAgentProfile(data.agentId).phone || "",
     mediaId,
     mediaType: data.mediaType || "image",
     durationSeconds: Number(data.durationSeconds || 0),
@@ -335,6 +375,12 @@ export async function createPost(data) {
 }
 
 export async function deletePost(postId) {
+  if (getCurrentAgent()?.authSource === "backend" && /^[0-9a-f-]{36}$/i.test(postId)) {
+    const result = await deleteAgentStatus(postId);
+    if (result.error) return result;
+    window.dispatchEvent(new Event("rentbridge-status-updated"));
+    return { success: true };
+  }
   await delay();
   const store = readStore();
   const agent = getCurrentAgent();
@@ -374,23 +420,4 @@ export async function markNotificationsRead(ids) {
 export function requestBrowserNotifications() {
   if (typeof window.Notification === "undefined" || window.Notification.permission !== "default") return Promise.resolve("unsupported");
   return window.Notification.requestPermission();
-}
-
-export async function simulateNewPostFromFollowedAgent(agentId) {
-  const store = readStore();
-  const viewerId = getViewerId();
-  let followedAgentId = agentId || (store.followsByUser[viewerId] || []).find((id) => id !== getCurrentAgent()?.id);
-  if (!followedAgentId) {
-    followedAgentId = MOCK_STATUS_AGENTS.find((agent) => agent.id !== getCurrentAgent()?.id)?.id;
-    if (!followedAgentId) return { error: "no_agent" };
-    store.followsByUser[viewerId] = [...(store.followsByUser[viewerId] || []), followedAgentId];
-  }
-  if (!isAgentPublic(followedAgentId)) return { error: "agent_unverified" };
-  const template = MOCK_STATUS_POSTS.find((post) => post.agentId === followedAgentId);
-  if (!template) return { error: "no_post" };
-  const post = { ...template, id: `simulated-${Date.now()}`, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400000).toISOString(), viewCount: 0, status: "active" };
-  addNotificationsForFollowers(post, store);
-  store.posts = [post, ...allPosts(store)];
-  writeStore(store);
-  return { post, agentId: followedAgentId };
 }

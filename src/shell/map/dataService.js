@@ -1,6 +1,5 @@
 import { getMapAreas as getBaseMapAreas, getPropertyLocations as getBasePropertyLocations } from "../mapService.js";
 import { MAP_CONFIG } from "./mapConfig.js";
-import { createMockMapListings } from "./mock/mockPropertyLocations.js";
 
 const listingCache = new Map();
 
@@ -49,11 +48,9 @@ async function loadAllListings(type = "all") {
     getBaseMapAreas(type),
     getBasePropertyLocations({ type: "all" }),
   ]).then(([areas, baseListings]) => {
-    const photos = baseListings.flatMap((listing) => listing.images || []);
-    const mockListings = createMockMapListings(areas, photos, 450);
     return {
       areas,
-      listings: [...baseListings, ...mockListings].filter((listing) => listingTypeMatches(listing, type)),
+      listings: baseListings.filter((listing) => listingTypeMatches(listing, type)),
     };
   }).catch((error) => {
     listingCache.delete(type);

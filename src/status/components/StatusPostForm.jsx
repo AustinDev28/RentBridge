@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ImagePlus, Send } from "lucide-react";
 import { getAgentWorkspace, getCurrentAgent } from "../../agent/authService.js";
+import { getAgentListings } from "../../auth/api.js";
 import { getAgentProfile, createPost } from "../statusService.js";
 import { StatusPreview } from "./StatusViewer.jsx";
 import { useVerification } from "../../agent/verification/useVerification.js";
@@ -41,7 +42,16 @@ export default function StatusPostForm() {
   const [previewTime] = useState(() => new Date().toISOString());
   const formRef = useRef(null);
   const previewUrlRef = useRef("");
-  const listings = (workspace.listings || []).filter((listing) => /^(active|available)$/i.test(listing.status || ""));
+  const [accountListings, setAccountListings] = useState(workspace.listings || []);
+  useEffect(() => {
+    if (agent?.authSource !== "backend") return;
+    let active = true;
+    getAgentListings().then((result) => {
+      if (active && result.listings) setAccountListings(result.listings);
+    });
+    return () => { active = false; };
+  }, [agent?.authSource]);
+  const listings = accountListings.filter((listing) => /^(active|available)$/i.test(listing.status || ""));
   const listing = listings.find((item) => item.id === listingId);
 
   useEffect(() => () => {
@@ -91,6 +101,7 @@ export default function StatusPostForm() {
       if (result.error === "suspended") { setError("Your account is under review and cannot publish right now."); return; }
       if (result.error === "limit") { setError(`You've reached your limit of ${verification.dailyLimit} statuses in 24 hours. Try again later.`); return; }
       if (result.error === "listing_unavailable") { setError("Choose a listing that is currently available."); return; }
+      if (result.error === "network_error") { setError("The server could not be reached. Please try again."); return; }
       if (result.error === "media_storage_unavailable") { setError("Could not save this media. Check browser storage and try again."); return; }
       if (result.error) { setError("Choose a photo or video file and try again."); return; }
       setListingId("");
@@ -112,7 +123,7 @@ export default function StatusPostForm() {
   const draft = listing && mediaUrl ? {
     id: "status-preview", agentId: agent.id, type: listing.listingType === "sale" ? "buy" : "rent",
     mediaUrl, mediaType, durationSeconds, caption, price: listing.price, location: listing.location, beds: listing.beds,
-    propertyType: listing.category, area: (typeof listing.area === "string" && listing.area) || profile.area || "Lekki", sqft: listing.sqft, agentPhone: workspace.profile.phone,
+    propertyType: listing.category, area: (typeof listing.area === "string" && listing.area) || profile.area || "", sqft: listing.sqft, agentPhone: workspace.profile.phone,
     createdAt: previewTime, expiresAt: new Date(new Date(previewTime).getTime() + 86400000).toISOString(),
   } : null;
 

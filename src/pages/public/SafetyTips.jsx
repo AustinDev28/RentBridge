@@ -7,8 +7,8 @@ export default function SafetyTips() {
   const [reportListings, setReportListings] = useState([]);
   const [reportNotice, setReportNotice] = useState("");
 
-  const openReportForm = () => {
-    setReportListings(getReportableListings());
+  const openReportForm = async () => {
+    setReportListings(await getReportableListings());
     setReportNotice("");
     setReportOpen(true);
   };

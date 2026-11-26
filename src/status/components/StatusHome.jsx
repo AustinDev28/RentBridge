@@ -16,7 +16,7 @@ import { nearestAreaName } from "../utils/nearestArea.js";
 import { readFeedPreferences, writeFeedPreferences } from "../utils/areaPreferences.js";
 import { requireSignIn } from "../../user/requireSignIn.js";
 import {
-  followAgent, getAreas, getDemoUpdates, getFollowedAgentIds, getMutedUpdates, getMyStatuses,
+  followAgent, getAreas, getFollowedAgentIds, getMutedUpdates, getMyStatuses,
   getRecentlyActiveAgents, getUpdates, muteAgent, requestBrowserNotifications, unfollowAgent, unmuteAgent,
 } from "../statusService.js";
 import "../status.css";
@@ -105,7 +105,6 @@ export default function StatusHome() {
   const [allUpdates, setAllUpdates] = useState([]);
   const [areas, setAreas] = useState([]);
   const [recentlyActiveAgents, setRecentlyActiveAgents] = useState([]);
-  const [demoUpdates, setDemoUpdates] = useState([]);
   const [mutedUpdates, setMutedUpdates] = useState([]);
   const [followingIds, setFollowingIds] = useState([]);
   const [myStatuses, setMyStatuses] = useState([]);
@@ -120,16 +119,15 @@ export default function StatusHome() {
   const [areaMessage, setAreaMessage] = useState("");
 
   const refresh = useCallback(async () => {
-    const [posts, allPosts, demoPosts, mutedPosts, mine, areaOptions, recentAgents] = await Promise.all([
+    const [posts, allPosts, mutedPosts, mine, areaOptions, recentAgents] = await Promise.all([
       getUpdates(USE_AREA_CHIPS ? { area: selectedArea, type: "all" } : "all"),
       USE_AREA_CHIPS ? getUpdates({ area: "", type: "all" }) : getUpdates("all"),
-      getDemoUpdates(), getMutedUpdates(), agentId ? getMyStatuses(agentId) : Promise.resolve([]),
+      getMutedUpdates(), agentId ? getMyStatuses(agentId) : Promise.resolve([]),
       USE_AREA_CHIPS ? getAreas() : Promise.resolve([]),
       USE_AREA_CHIPS ? getRecentlyActiveAgents({ area: selectedArea, type: filter }) : Promise.resolve([]),
     ]);
     setUpdates(posts);
     setAllUpdates(allPosts);
-    setDemoUpdates(demoPosts);
     setMutedUpdates(mutedPosts);
     setFollowingIds(getFollowedAgentIds());
     setMyStatuses(mine);
@@ -147,11 +145,12 @@ export default function StatusHome() {
 
   useEffect(() => {
     refresh();
+    const poll = window.setInterval(refresh, 60000);
     const listener = () => refresh();
     const storageListener = (event) => { if (event.key === "rentbridge-status-store") refresh(); };
     window.addEventListener("rentbridge-status-updated", listener);
     window.addEventListener("storage", storageListener);
-    return () => { window.removeEventListener("rentbridge-status-updated", listener); window.removeEventListener("storage", storageListener); };
+    return () => { window.clearInterval(poll); window.removeEventListener("rentbridge-status-updated", listener); window.removeEventListener("storage", storageListener); };
   }, [refresh]);
 
   useEffect(() => {
@@ -172,17 +171,13 @@ export default function StatusHome() {
   }), [updates, filter, followingIds]);
   const groups = useMemo(() => groupByAgent(filteredUpdates), [filteredUpdates]);
   const allGroups = useMemo(() => groupByAgent(allUpdates), [allUpdates]);
-  const demoGroups = useMemo(() => groupByAgent(demoUpdates.filter((post) => {
-    if (filter === "following") return followingIds.includes(post.agentId);
-    return (filter === "all" || post.type === filter) && (!USE_AREA_CHIPS || !selectedArea || post.area === selectedArea);
-  })), [demoUpdates, filter, followingIds, selectedArea]);
   const recentGroups = groups.filter((group) => group.unseenCount > 0);
   const viewedGroups = groups.filter((group) => group.unseenCount === 0);
   const mutedGroups = useMemo(() => groupByAgent(mutedUpdates), [mutedUpdates]);
   const activeMine = myStatuses.filter((post) => post.status === "active" && !isStatusExpired(post));
   const seenTotal = activeMine.reduce((total, post) => total + (post.viewCount || 0), 0);
 
-  const openViewer = (group, postId = group.firstUnseenPostId, demo = false) => { setSearchOpen(false); setProfile(null); setViewer({ agentId: group.agent.id, postId, demo }); };
+  const openViewer = (group, postId = group.firstUnseenPostId) => { setSearchOpen(false); setProfile(null); setViewer({ agentId: group.agent.id, postId }); };
   const openNotificationStatus = (agentId, statusId) => setViewer({ agentId, postId: statusId, demo: false });
   const handleFollow = async (agentId) => {
     if (!requireSignIn(navigate)) return;
@@ -256,7 +251,6 @@ export default function StatusHome() {
             <StatusSection title="Viewed updates" groups={viewedGroups} getRowProps={rowActions} />
           </>}
           {mutedGroups.length > 0 && <section className="status-muted-section"><button className="status-muted-toggle" type="button" aria-expanded={showMuted} onClick={() => setShowMuted((open) => !open)}><span>Muted updates <small>{mutedGroups.length}</small></span><span>{showMuted ? "−" : "+"}</span></button>{showMuted && <div className="status-rows">{mutedGroups.map((group) => <div className="status-muted-row" key={group.agent.id}><span className="status-muted-name">{group.agent.name}</span><button type="button" onClick={() => handleUnmute(group.agent.id)}>Unmute</button></div>)}</div>}</section>}
-          <StatusSection title="More updates" groups={demoGroups} getRowProps={(group) => ({ ...rowActions(group), onOpen: () => openViewer(group, group.firstUnseenPostId, true) })} />
         </>}
         {USE_AREA_CHIPS && allGroups.length < 5 && <RecentlyActive agents={recentlyActiveAgents} followingIds={followingIds} onFollow={handleFollow} onUnfollow={handleUnfollow} />}
       </>}
@@ -266,6 +260,6 @@ export default function StatusHome() {
     {searchOpen && <StatusSearch groups={allGroups} onClose={() => setSearchOpen(false)} onOpen={(group) => openViewer(group)} />}
     {profile && <AgentProfileDialog agent={profile} following={profileFollowing} onClose={() => setProfile(null)} onFollow={() => handleFollow(profile.id)} onUnfollow={() => handleUnfollow(profile.id)} />}
     {notificationPrompt && <NotificationOptIn onClose={() => setNotificationPrompt(false)} />}
-    {viewer && <StatusViewer groups={viewer.demo ? demoGroups : allGroups} startAgentId={viewer.agentId} startPostId={viewer.postId} onClose={() => setViewer(null)} onFollow={handleFollow} isFollowing={isFollowing} />}
+    {viewer && <StatusViewer groups={allGroups} startAgentId={viewer.agentId} startPostId={viewer.postId} onClose={() => setViewer(null)} onFollow={handleFollow} isFollowing={isFollowing} />}
   </div>;
 }

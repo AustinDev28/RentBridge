@@ -13,7 +13,7 @@ function getSequence(groups) {
 
 function StatusContent({ status, agent }) {
   const navigate = useNavigate();
-  const phone = (status.agentPhone || agent.phone || "+2348012345678").replace(/\D/g, "");
+  const phone = String(status.agentPhone || agent.phone || "").replace(/\D/g, "");
   const location = status.location || status.area || agent.location || "Lagos, Nigeria";
   const message = encodeURIComponent(`Hi ${agent.name}, I'm interested in the ${status.type === "rent" ? "rental" : "sale"} property in ${location}.`);
   return <>
@@ -29,7 +29,7 @@ function StatusContent({ status, agent }) {
       {status.caption && <p className="status-viewer-caption">{status.caption}</p>}
       <div className="status-viewer-ctas">
         <a href="/properties" className="status-view-property" onClick={(event) => { recordStatusAction(status.id, "propertyTapCount"); requireSignup(navigate, event); }}>View property</a>
-        <a href={`https://wa.me/${phone}?text=${message}`} className="status-whatsapp" target="_blank" rel="noreferrer" onClick={(event) => { recordStatusAction(status.id, "contactTapCount"); requireSignup(navigate, event); }}>WhatsApp agent</a>
+        {phone ? <a href={`https://wa.me/${phone}?text=${message}`} className="status-whatsapp" target="_blank" rel="noreferrer" onClick={(event) => { recordStatusAction(status.id, "contactTapCount"); requireSignup(navigate, event); }}>WhatsApp agent</a> : <span className="status-whatsapp" aria-disabled="true">Contact unavailable</span>}
       </div>
     </div>
   </>;

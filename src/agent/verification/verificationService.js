@@ -4,6 +4,11 @@ import {
   MOCK_DOCUMENT_MAX_BYTES, MOCK_DOCUMENT_TYPES, MOCK_ID_TYPES,
   MOCK_SEEDED_VERIFIED_AGENT_IDS, MOCK_VERIFICATION_STORE_KEY,
 } from "./mock/mockVerification.js";
+import {
+  getAgentVerification, getDevVerificationSubmissions,
+  reviewDevVerificationSubmission, saveAgentVerificationDraft, submitAgentVerification,
+  suspendDevAgent,
+} from "../../auth/api.js";
 
 export const VERIFICATION_DOCUMENT_MAX_BYTES = MOCK_DOCUMENT_MAX_BYTES;
 export const VERIFICATION_DOCUMENT_TYPES = MOCK_DOCUMENT_TYPES;
@@ -69,6 +74,11 @@ function isValidDocument(file) {
   return Boolean(file && MOCK_DOCUMENT_TYPES.includes(file.type) && file.size <= MOCK_DOCUMENT_MAX_BYTES);
 }
 
+function isBackendAgent(agentId) {
+  const agent = getCurrentAgent();
+  return Boolean(agentId && agent?.id === agentId && agent.authSource === "backend");
+}
+
 function submissionId(agentId, step) {
   return `${agentId}:${step}`;
 }
@@ -89,6 +99,10 @@ export function isAgentPublic(agentId) {
 export async function getStatus(agentId = getCurrentAgent()?.id) {
   await delay();
   if (!agentId) return { ...blankRecord(""), status: "not_started", canPublish: false, dailyLimit: 0 };
+  if (isBackendAgent(agentId)) {
+    const result = await getAgentVerification();
+    return result.verification || { ...blankRecord(agentId), status: "unavailable", canPublish: false, dailyLimit: 0, error: result.error || "unavailable" };
+  }
   if (!USE_AGENT_VERIFICATION) return { ...getVerificationSnapshot(agentId), status: "approved", canPublish: true, dailyLimit: 5 };
   const store = readStore();
   const existed = Boolean(store.records[agentId]);
@@ -126,6 +140,10 @@ export async function submitPhoneNumber({ agentId = getCurrentAgent()?.id, phone
   if (!activeAgent(agentId)) return { error: "not_signed_in" };
   const normalizedPhone = String(phone).replace(/\D/g, "");
   if (normalizedPhone.length < 8 || normalizedPhone.length > 15) return { error: "invalid_phone" };
+  if (isBackendAgent(agentId)) {
+    const result = await submitAgentVerification("contact", { phone: phone.trim() });
+    return result.error ? { error: result.error === "INVALID_PHONE" ? "invalid_phone" : result.error.toLowerCase() } : { success: true };
+  }
   const phoneDigest = await fingerprintAgentValue(normalizedPhone, "phone");
   const store = readStore();
   const record = recordFor(store, agentId);
@@ -142,8 +160,14 @@ export async function submitIdentity({ agentId = getCurrentAgent()?.id, idType, 
   if (!activeAgent(agentId)) return { error: "not_signed_in" };
   const store = readStore();
   const record = recordFor(store, agentId);
-  if (record.level < 1) return { error: "contact_required" };
   if (!MOCK_ID_TYPES.includes(idType) || !String(idNumber || "").trim() || !isValidDocument(frontFile) || !isValidDocument(backFile) || !selfieFile || !["image/jpeg", "image/png", "image/webp"].includes(selfieFile.type) || selfieFile.size > MOCK_DOCUMENT_MAX_BYTES) return { error: "invalid_submission" };
+  if (isBackendAgent(agentId)) {
+    const result = await submitAgentVerification("identity", { idType, idNumber }, [frontFile, backFile, selfieFile]);
+    if (result.error === "CONTACT_REQUIRED") return { error: "contact_required" };
+    if (result.error === "DUPLICATE_ID") return { error: "duplicate_id" };
+    return result.error ? { error: result.error === "INVALID_VERIFICATION_FILE" ? "invalid_submission" : result.error.toLowerCase() } : { success: true };
+  }
+  if (record.level < 1) return { error: "contact_required" };
   const idDigest = await fingerprintAgentValue(idNumber, "id");
   if (Object.values(store.records).some((entry) => entry.agentId !== agentId && entry.identity?.idDigest === idDigest)) return { error: "duplicate_id" };
   record.agentName = getCurrentAgent().name;
@@ -158,8 +182,13 @@ export async function submitBusiness({ agentId = getCurrentAgent()?.id, agencyNa
   if (!activeAgent(agentId)) return { error: "not_signed_in" };
   const store = readStore();
   const record = recordFor(store, agentId);
-  if (record.level < 2) return { error: "identity_required" };
   if (![agencyName, registrationNumber, officeAddress].every((value) => String(value || "").trim()) || !isValidDocument(documentFile)) return { error: "invalid_submission" };
+  if (isBackendAgent(agentId)) {
+    const result = await submitAgentVerification("business", { agencyName, registrationNumber, officeAddress, membershipNumber, website }, [documentFile]);
+    if (result.error === "IDENTITY_REQUIRED") return { error: "identity_required" };
+    return result.error ? { error: result.error === "INVALID_VERIFICATION_FILE" ? "invalid_submission" : result.error.toLowerCase() } : { success: true };
+  }
+  if (record.level < 2) return { error: "identity_required" };
   record.agentName = getCurrentAgent().name;
   record.agentEmail = getCurrentAgent().email;
   record.business = {
@@ -179,6 +208,18 @@ export async function submitBusiness({ agentId = getCurrentAgent()?.id, agencyNa
 export async function saveDraft({ agentId = getCurrentAgent()?.id, step, data = {} }) {
   await delay();
   if (!activeAgent(agentId)) return { error: "not_signed_in" };
+  if (isBackendAgent(agentId)) {
+    const draft = { ...data };
+    for (const key of ["frontFile", "backFile", "selfieFile", "documentFile", "idNumber"]) delete draft[key];
+    if (step === "identity") {
+      draft.frontFileName = data.frontFile?.name || "";
+      draft.backFileName = data.backFile?.name || "";
+      draft.selfieFileName = data.selfieFile?.name || "";
+    }
+    if (step === "business") draft.documentFileName = data.documentFile?.name || "";
+    const result = await saveAgentVerificationDraft(step, draft);
+    return result.error ? { error: result.error === "DRAFT_LOCKED" ? "submission_locked" : "storage_unavailable" } : { success: true };
+  }
   const store = readStore();
   const record = recordFor(store, agentId);
   if (step === "identity") {
@@ -208,7 +249,7 @@ export async function saveDraft({ agentId = getCurrentAgent()?.id, step, data = 
 export async function getSubmissions() {
   await delay();
   const store = readStore();
-  return Object.values(store.records).flatMap((record) => ["identity", "business"]
+  const local = Object.values(store.records).flatMap((record) => ["identity", "business"]
     .filter((step) => record[step]?.status && record[step].status !== "not_started")
     .map((step) => ({
       id: submissionId(record.agentId, step), agentId: record.agentId, step,
@@ -222,9 +263,16 @@ export async function getSubmissions() {
         ? { idType: record.identity.idType }
         : { agencyName: record.business.agencyName, registrationNumber: record.business.registrationNumber, officeAddress: record.business.officeAddress, membershipNumber: record.business.membershipNumber, website: record.business.website },
     })));
+  const backend = await getDevVerificationSubmissions();
+  return [...(backend.submissions || []), ...local];
 }
 
-export async function reviewSubmission(id, decision, reason = "") {
+export async function reviewSubmission(id, decision, reason = "", source = "local") {
+  if (source === "backend") {
+    const [agentId, step] = String(id).split(":");
+    const result = await reviewDevVerificationSubmission(agentId, step, decision, reason);
+    return result.error ? { error: result.error === "INVALID_REVIEW" ? "reason_required" : result.error.toLowerCase() } : { success: true };
+  }
   await delay();
   const [agentId, step] = String(id).split(":");
   if (!["identity", "business"].includes(step) || !["approve", "reject"].includes(decision)) return { error: "invalid_submission" };
@@ -238,7 +286,11 @@ export async function reviewSubmission(id, decision, reason = "") {
   return writeStore(store) ? { success: true, status: record[step].status, level: record.level } : { error: "storage_unavailable" };
 }
 
-export async function suspendAgent(agentId) {
+export async function suspendAgent(agentId, source = "local") {
+  if (source === "backend") {
+    const result = await suspendDevAgent(agentId);
+    return result.error ? { error: result.error.toLowerCase() } : { success: true };
+  }
   await delay();
   const store = readStore();
   const record = recordFor(store, agentId);

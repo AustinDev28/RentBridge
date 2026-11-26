@@ -22,7 +22,7 @@ export default function MyStatus() {
     window.addEventListener("rentbridge-status-updated", load);
     return () => window.removeEventListener("rentbridge-status-updated", load);
   }, [load]);
-  const remove = async (postId) => { await deletePost(postId); setNotice("Status deleted."); await load(); };
+  const remove = async (postId) => { const result = await deletePost(postId); if (result?.error) { setNotice("Could not delete this status. Please try again."); return; } setNotice("Status deleted."); await load(); };
   const isActive = (post) => post.status === "active" && !isStatusExpired(post);
   const activePosts = useMemo(() => posts.filter(isActive), [posts]);
   const pastPosts = useMemo(() => posts.filter((post) => !isActive(post)), [posts]);
@@ -38,7 +38,7 @@ export default function MyStatus() {
     {visiblePosts.length ? <div className="status-my-list">{visiblePosts.map((post) => {
       const active = isActive(post);
       return <article className="status-my-item" key={post.id}>
-        <span className="status-my-thumb">{post.mediaType === "video" ? <video src={post.mediaUrl} muted playsInline preload="metadata" aria-label="Status video preview" /> : <img src={post.mediaUrl || post.imageUrl} alt="" />}{post.mediaType === "video" && <Video size={15} aria-hidden="true" />}</span>
+        <span className="status-my-thumb">{post.mediaUrl || post.imageUrl ? post.mediaType === "video" ? <video src={post.mediaUrl || post.imageUrl} muted playsInline preload="metadata" aria-label="Status video preview" /> : <img src={post.mediaUrl || post.imageUrl} alt="" /> : <span>Expired</span>}{post.mediaType === "video" && <Video size={15} aria-hidden="true" />}</span>
         <div className="status-my-item-copy">
           <strong>{post.location}</strong>
           <span>{post.type === "rent" ? "For rent" : "For sale"} · ₦{Number(post.price).toLocaleString("en-NG")}</span>

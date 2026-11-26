@@ -33,7 +33,7 @@ export default function AgentsPage() {
 
   const visibleAgents = useMemo(() => agents.filter((agent) => {
     const matchesFilter = filter === "All" || (filter === "Verified" ? agent.verified : agent.following);
-    const matchesQuery = `${agent.name} ${agent.areas.join(" ")}`.toLowerCase().includes(query.toLowerCase());
+    const matchesQuery = `${agent.name} ${(agent.areas || []).join(" ")}`.toLowerCase().includes(query.toLowerCase());
     return matchesFilter && matchesQuery;
   }), [agents, filter, query]);
   const groups = useMemo(() => {
@@ -59,12 +59,12 @@ export default function AgentsPage() {
       return <article className="shell-agent-card" key={agent.id}>
         <button className="shell-agent-open" type="button" onClick={() => statusGroup ? openAgent(agent.id) : setProfile(agent)} aria-label={`${agent.activePostCount ? "View updates from" : "View profile for"} ${agent.name}`}>
           <span className="shell-agent-avatar">{agent.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2)}</span>
-          <span className="shell-agent-copy"><strong>{agent.name}{agent.verified && <CircleCheck size={16} aria-label="Verified" />}</strong><small>{agent.areas.join(", ")}</small><small>{agent.activePostCount} active {agent.activePostCount === 1 ? "post" : "posts"}</small></span>
+          <span className="shell-agent-copy"><strong>{agent.name}{agent.verified && <CircleCheck size={16} aria-label="Verified" />}</strong><small>{(agent.areas || []).join(", ")}</small><small>{agent.activeListingCount || 0} active {agent.activeListingCount === 1 ? "listing" : "listings"} · {agent.activePostCount} active {agent.activePostCount === 1 ? "post" : "posts"}</small></span>
         </button>
         <button className={`shell-follow-button ${agent.following ? "is-following" : ""}`} type="button" onClick={async (event) => { if (!agent.following && !requireSignIn(navigate, event)) return; await toggleAgentFollow(agent.id, agent.following); await load(); }} aria-pressed={agent.following}>{agent.following ? <><Check size={15} /> Following</> : "Follow"}</button>
       </article>;
     })}{visibleAgents.length === 0 && <p className="shell-empty">No agents match your search.</p>}</div>
-    {profile && <div className="shell-search-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setProfile(null)}><section className="shell-agent-profile" role="dialog" aria-modal="true" aria-labelledby="shell-agent-profile-name"><button className="shell-agent-profile-close" type="button" aria-label="Close agent profile" onClick={() => setProfile(null)}><X size={20} /></button><span className="shell-agent-avatar">{profile.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2)}</span><h2 id="shell-agent-profile-name">{profile.name}{profile.verified && <CircleCheck size={16} aria-label="Verified" />}</h2><p>Areas covered: {profile.areas.join(", ")}</p><Link className="shell-primary-button" to="/agents" onClick={() => setProfile(null)}>Browse agents</Link></section></div>}
+    {profile && <div className="shell-search-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setProfile(null)}><section className="shell-agent-profile" role="dialog" aria-modal="true" aria-labelledby="shell-agent-profile-name"><button className="shell-agent-profile-close" type="button" aria-label="Close agent profile" onClick={() => setProfile(null)}><X size={20} /></button><span className="shell-agent-avatar">{profile.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2)}</span><h2 id="shell-agent-profile-name">{profile.name}{profile.verified && <CircleCheck size={16} aria-label="Verified" />}</h2><p>Areas covered: {(profile.areas || []).join(", ")}</p><Link className="shell-primary-button" to="/agents" onClick={() => setProfile(null)}>Browse agents</Link></section></div>}
     {viewer && <StatusViewer groups={groups} startAgentId={viewer.agentId} startPostId={viewer.postId} onClose={() => setViewer(null)} onFollow={async (agentId) => { if (!requireSignIn(navigate)) return; const current = agents.find((entry) => entry.id === agentId); await toggleAgentFollow(agentId, current?.following); await load(); }} isFollowing={(agentId) => Boolean(agents.find((entry) => entry.id === agentId)?.following)} />}
   </main>;
 }
