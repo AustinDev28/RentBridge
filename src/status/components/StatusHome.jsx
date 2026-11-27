@@ -15,6 +15,7 @@ import { isStatusExpired } from "../utils/statusTime.js";
 import { nearestAreaName } from "../utils/nearestArea.js";
 import { readFeedPreferences, writeFeedPreferences } from "../utils/areaPreferences.js";
 import { requireSignIn } from "../../user/requireSignIn.js";
+import { getPublicStatusApiError } from "../../auth/api.js";
 import {
   followAgent, getAreas, getFollowedAgentIds, getMutedUpdates, getMyStatuses,
   getRecentlyActiveAgents, getUpdates, muteAgent, requestBrowserNotifications, unfollowAgent, unmuteAgent,
@@ -109,6 +110,7 @@ export default function StatusHome() {
   const [followingIds, setFollowingIds] = useState([]);
   const [myStatuses, setMyStatuses] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [feedError, setFeedError] = useState("");
   const [showMuted, setShowMuted] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [viewer, setViewer] = useState(null);
@@ -119,28 +121,34 @@ export default function StatusHome() {
   const [areaMessage, setAreaMessage] = useState("");
 
   const refresh = useCallback(async () => {
-    const [posts, allPosts, mutedPosts, mine, areaOptions, recentAgents] = await Promise.all([
-      getUpdates(USE_AREA_CHIPS ? { area: selectedArea, type: "all" } : "all"),
-      USE_AREA_CHIPS ? getUpdates({ area: "", type: "all" }) : getUpdates("all"),
-      getMutedUpdates(), agentId ? getMyStatuses(agentId) : Promise.resolve([]),
-      USE_AREA_CHIPS ? getAreas() : Promise.resolve([]),
-      USE_AREA_CHIPS ? getRecentlyActiveAgents({ area: selectedArea, type: filter }) : Promise.resolve([]),
-    ]);
-    setUpdates(posts);
-    setAllUpdates(allPosts);
-    setMutedUpdates(mutedPosts);
-    setFollowingIds(getFollowedAgentIds());
-    setMyStatuses(mine);
-    setAreas((current) => {
-      if (!current.length) return areaOptions;
-      const available = new Map(areaOptions.map((item) => [item.name, item]));
-      const stableExisting = current.filter((item) => available.has(item.name)).map((item) => available.get(item.name));
-      const newAreas = areaOptions.filter((item) => !current.some((old) => old.name === item.name));
-      return [...stableExisting, ...newAreas];
-    });
-    if (selectedArea && !areaOptions.some((item) => item.name === selectedArea)) setSelectedArea("");
-    setRecentlyActiveAgents(recentAgents);
-    setLoading(false);
+    try {
+      const [posts, allPosts, mutedPosts, mine, areaOptions, recentAgents] = await Promise.all([
+        getUpdates(USE_AREA_CHIPS ? { area: selectedArea, type: "all" } : "all"),
+        USE_AREA_CHIPS ? getUpdates({ area: "", type: "all" }) : getUpdates("all"),
+        getMutedUpdates(), agentId ? getMyStatuses(agentId) : Promise.resolve([]),
+        USE_AREA_CHIPS ? getAreas() : Promise.resolve([]),
+        USE_AREA_CHIPS ? getRecentlyActiveAgents({ area: selectedArea, type: filter }) : Promise.resolve([]),
+      ]);
+      setUpdates(posts);
+      setAllUpdates(allPosts);
+      setMutedUpdates(mutedPosts);
+      setFollowingIds(getFollowedAgentIds());
+      setMyStatuses(mine);
+      setAreas((current) => {
+        if (!current.length) return areaOptions;
+        const available = new Map(areaOptions.map((item) => [item.name, item]));
+        const stableExisting = current.filter((item) => available.has(item.name)).map((item) => available.get(item.name));
+        const newAreas = areaOptions.filter((item) => !current.some((old) => old.name === item.name));
+        return [...stableExisting, ...newAreas];
+      });
+      if (selectedArea && !areaOptions.some((item) => item.name === selectedArea)) setSelectedArea("");
+      setRecentlyActiveAgents(recentAgents);
+      setFeedError(getPublicStatusApiError() || "");
+    } catch {
+      setFeedError("REQUEST_FAILED");
+    } finally {
+      setLoading(false);
+    }
   }, [agentId, filter, selectedArea]);
 
   useEffect(() => {
@@ -242,9 +250,11 @@ export default function StatusHome() {
         {FILTERS.map(([key, label]) => <button type="button" key={key} className={`${filter === key ? "is-active" : ""} ${key === "following" ? "is-following-filter" : ""}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}
       </div>
 
+      {!loading && feedError && <section className="status-empty-card" role="alert" aria-label="Feed unavailable"><p className="status-empty">{feedError === "INVALID_RESPONSE" ? "Live updates are not connected to this site yet." : "We could not load live updates. Please try again."}</p><div className="status-empty-actions"><button type="button" onClick={() => { setLoading(true); void refresh(); }}>Try again</button></div></section>}
+
       {loading ? <StatusSkeletons /> : <>
-        {filter === "following" ? <section className="status-section" aria-label="Following"><h2>Following</h2>{recentGroups.length + viewedGroups.length ? <div className="status-rows">{groups.map((group) => <StatusRow key={group.agent.id} group={group} {...rowActions(group)} />)}</div> : followingIds.length && USE_AREA_CHIPS ? <div className="status-empty-card"><p className="status-empty">{selectedArea ? `No updates in ${selectedArea} right now` : "No updates right now"}</p><div className="status-empty-actions">{selectedArea && <button type="button" onClick={() => selectArea("")}>Show all areas</button>}<Link to="/properties">Browse properties</Link></div></div> : <p className="status-empty">{followingIds.length ? "No updates right now" : "Follow agents to see their updates here"}</p>}</section> : <>
-          {!filteredUpdates.length ? (USE_AREA_CHIPS
+        {filter === "following" ? (feedError && !groups.length ? null : <section className="status-section" aria-label="Following"><h2>Following</h2>{recentGroups.length + viewedGroups.length ? <div className="status-rows">{groups.map((group) => <StatusRow key={group.agent.id} group={group} {...rowActions(group)} />)}</div> : followingIds.length && USE_AREA_CHIPS ? <div className="status-empty-card"><p className="status-empty">{selectedArea ? `No updates in ${selectedArea} right now` : "No updates right now"}</p><div className="status-empty-actions">{selectedArea && <button type="button" onClick={() => selectArea("")}>Show all areas</button>}<Link to="/properties">Browse properties</Link></div></div> : <p className="status-empty">{followingIds.length ? "No updates right now" : "Follow agents to see their updates here"}</p>}</section>) : <>
+          {!filteredUpdates.length ? (feedError ? null : USE_AREA_CHIPS
             ? <section className="status-empty-card" aria-label="No matching updates"><p className="status-empty">{selectedArea ? `No updates in ${selectedArea} right now` : "No updates right now"}</p><div className="status-empty-actions">{selectedArea && <button type="button" onClick={() => selectArea("")}>Show all areas</button>}<Link to="/properties">Browse properties</Link></div></section>
             : <p className="status-empty status-empty-card">No updates right now</p>) : <>
             <StatusSection title="Recent updates" groups={recentGroups} getRowProps={rowActions} />

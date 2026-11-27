@@ -4,6 +4,8 @@
 
 Copy `.env.example` to `.env.local` and set `VITE_API_BASE_URL` to the backend API base URL. For local development, start the backend on port `4000` and the Vite frontend on port `5173`, then configure `FRONTEND_ORIGIN=http://localhost:5173` in `server/.env`. Apply the database migrations before using signup, sign in, or password reset. For production, use managed PostgreSQL and set the pooled `DATABASE_URL` and direct `DIRECT_URL` only in the backend host's secret settings. To send welcome and password-reset emails, configure `RESEND_API_KEY` and `RESEND_FROM_EMAIL` in the backend environment after verifying your sender domain. Browser authentication uses an HTTP-only cookie, so the frontend requests include credentials automatically.
 
+For Vercel deployments, set `VITE_API_BASE_URL` in the Vercel project's Production and Preview environment settings to the deployed backend API URL, such as `https://api.example.com/api/v1`. This repository's `vercel.json` sends unmatched paths to the SPA, so leaving this unset makes API requests receive `index.html` instead of JSON.
+
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 
 Currently, two official plugins are available:

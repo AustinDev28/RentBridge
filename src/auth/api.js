@@ -1,6 +1,7 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "http://localhost:4000/api/v1" : "/api/v1")).replace(/\/$/, "");
 const USER_SESSION_KEY = "rentbridge-user-session";
 const AGENT_SESSION_KEY = "rentbridge-agent-session";
+let publicStatusApiError = null;
 
 async function requestAuth(path, options = {}) {
   return requestApi(`auth/${path}`, options);
@@ -19,6 +20,7 @@ async function requestApi(path, options = {}) {
     if (response.status === 204) return { success: true };
     const payload = await response.json().catch(() => null);
     if (!response.ok) return { error: payload?.error?.code || `HTTP_${response.status}` };
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return { error: "INVALID_RESPONSE" };
     return payload;
   } catch {
     return { error: "NETWORK_ERROR" };
@@ -209,7 +211,16 @@ function withAbsoluteMediaUrl(status) {
 
 export async function getPublicStatuses() {
   const result = await requestApi("statuses");
-  return result.statuses ? { ...result, statuses: result.statuses.map(withAbsoluteMediaUrl) } : result;
+  if (!Array.isArray(result?.statuses)) {
+    publicStatusApiError = result?.error || "INVALID_RESPONSE";
+    return { error: publicStatusApiError, statuses: [] };
+  }
+  publicStatusApiError = null;
+  return { ...result, statuses: result.statuses.map(withAbsoluteMediaUrl) };
+}
+
+export function getPublicStatusApiError() {
+  return publicStatusApiError;
 }
 
 export async function getAgentStatuses() {
