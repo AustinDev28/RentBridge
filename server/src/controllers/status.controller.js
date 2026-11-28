@@ -133,17 +133,34 @@ export function createStatusController({ database }) {
       const recentCount = await database.agentStatus.count({ where: { agentId: request.auth.account.id, createdAt: { gte: since } } });
       const dailyLimit = level >= 3 ? 5 : 2;
       if (recentCount >= dailyLimit) return response.status(429).json({ error: { code: "STATUS_LIMIT", message: "The 24-hour status limit has been reached" } });
-      const created = await database.agentStatus.create({
-        data: {
-          agentId: request.auth.account.id,
-          listingId: listing.id,
-          mediaData,
-          mediaType: input.mediaType,
-          durationSeconds: input.durationSeconds,
-          caption: input.caption,
-          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-        },
-        select: statusSelect,
+      const created = await database.$transaction(async (transaction) => {
+        const status = await transaction.agentStatus.create({
+          data: {
+            agentId: request.auth.account.id,
+            listingId: listing.id,
+            mediaData,
+            mediaType: input.mediaType,
+            durationSeconds: input.durationSeconds,
+            caption: input.caption,
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          },
+          select: statusSelect,
+        });
+        const [followers, mutedViewers] = await Promise.all([
+          transaction.agentFollow.findMany({ where: { agentId: request.auth.account.id }, select: { viewerId: true } }),
+          transaction.agentMute.findMany({ where: { agentId: request.auth.account.id }, select: { viewerId: true } }),
+        ]);
+        const mutedViewerIds = new Set(mutedViewers.map(({ viewerId }) => viewerId));
+        const recipients = followers
+          .map(({ viewerId }) => viewerId)
+          .filter((viewerId) => !mutedViewerIds.has(viewerId));
+        if (recipients.length) {
+          await transaction.statusNotification.createMany({
+            data: recipients.map((recipientId) => ({ recipientId, statusId: status.id })),
+            skipDuplicates: true,
+          });
+        }
+        return status;
       });
       return response.status(201).json({ status: serialize(created) });
     },

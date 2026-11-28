@@ -16,11 +16,12 @@ export default function StatusNotifications({ onOpenStatus }) {
   const load = async () => setItems(await getNotifications());
   useEffect(() => {
     load();
+    const poll = window.setInterval(load, 60000);
     const listener = () => load();
     const storageListener = (event) => { if (event.key === "rentbridge-status-store") load(); };
     window.addEventListener("rentbridge-status-updated", listener);
     window.addEventListener("storage", storageListener);
-    return () => { window.removeEventListener("rentbridge-status-updated", listener); window.removeEventListener("storage", storageListener); };
+    return () => { window.clearInterval(poll); window.removeEventListener("rentbridge-status-updated", listener); window.removeEventListener("storage", storageListener); };
   }, []);
   useEffect(() => {
     if (!open) return undefined;
@@ -45,7 +46,7 @@ export default function StatusNotifications({ onOpenStatus }) {
       <section className="status-notifications-panel" id="status-notifications-panel" role="dialog" aria-label="Notifications">
         <header><div><h2>Notifications</h2><span>{unreadCount ? `${unreadCount} unread` : "All caught up"}</span></div><div className="status-notification-header-actions">{unreadCount > 0 && <button type="button" onClick={readAll}><CheckCheck size={15} /> Mark all as read</button>}<button type="button" className="status-notifications-close" aria-label="Close notifications" onClick={() => setOpen(false)}><X size={18} /></button></div></header>
         <div className="status-notification-list">{items.length ? items.map((item) => {
-          const agent = getAgentProfile(item.agentId);
+          const agent = item.agent || getAgentProfile(item.agentId);
           return <button className={`status-notification ${item.read ? "is-read" : "is-unread"}`} type="button" key={item.id} onClick={() => openItem(item)}>
             {item.mediaType === "video" ? <span className="status-notification-video"><video src={item.imageUrl} muted playsInline preload="metadata" aria-hidden="true" /><Video size={14} aria-hidden="true" /></span> : <img src={item.imageUrl} alt="" />}
             <span className="status-notification-copy"><strong>{agent.name} posted a new update</strong><NotificationTime value={item.createdAt} /></span>

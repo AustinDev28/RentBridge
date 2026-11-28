@@ -122,17 +122,18 @@ export default function StatusHome() {
 
   const refresh = useCallback(async () => {
     try {
-      const [posts, allPosts, mutedPosts, mine, areaOptions, recentAgents] = await Promise.all([
+      const [posts, allPosts, mutedPosts, mine, areaOptions, recentAgents, followedIds] = await Promise.all([
         getUpdates(USE_AREA_CHIPS ? { area: selectedArea, type: "all" } : "all"),
         USE_AREA_CHIPS ? getUpdates({ area: "", type: "all" }) : getUpdates("all"),
         getMutedUpdates(), agentId ? getMyStatuses(agentId) : Promise.resolve([]),
         USE_AREA_CHIPS ? getAreas() : Promise.resolve([]),
         USE_AREA_CHIPS ? getRecentlyActiveAgents({ area: selectedArea, type: filter }) : Promise.resolve([]),
+        getFollowedAgentIds(),
       ]);
       setUpdates(posts);
       setAllUpdates(allPosts);
       setMutedUpdates(mutedPosts);
-      setFollowingIds(getFollowedAgentIds());
+      setFollowingIds(followedIds);
       setMyStatuses(mine);
       setAreas((current) => {
         if (!current.length) return areaOptions;
@@ -250,7 +251,7 @@ export default function StatusHome() {
         {FILTERS.map(([key, label]) => <button type="button" key={key} className={`${filter === key ? "is-active" : ""} ${key === "following" ? "is-following-filter" : ""}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}
       </div>
 
-      {!loading && feedError && <section className="status-empty-card" role="alert" aria-label="Feed unavailable"><p className="status-empty">{feedError === "INVALID_RESPONSE" ? "Live updates are not connected to this site yet." : "We could not load live updates. Please try again."}</p><div className="status-empty-actions"><button type="button" onClick={() => { setLoading(true); void refresh(); }}>Try again</button></div></section>}
+      {!loading && feedError && <section className="status-empty-card" role="alert" aria-label="Feed unavailable"><p className="status-empty">{["INVALID_RESPONSE", "API_BASE_URL_NOT_CONFIGURED"].includes(feedError) ? "Live updates are not connected to this site yet." : "We could not load live updates. Please try again."}</p><div className="status-empty-actions"><button type="button" onClick={() => { setLoading(true); void refresh(); }}>Try again</button></div></section>}
 
       {loading ? <StatusSkeletons /> : <>
         {filter === "following" ? (feedError && !groups.length ? null : <section className="status-section" aria-label="Following"><h2>Following</h2>{recentGroups.length + viewedGroups.length ? <div className="status-rows">{groups.map((group) => <StatusRow key={group.agent.id} group={group} {...rowActions(group)} />)}</div> : followingIds.length && USE_AREA_CHIPS ? <div className="status-empty-card"><p className="status-empty">{selectedArea ? `No updates in ${selectedArea} right now` : "No updates right now"}</p><div className="status-empty-actions">{selectedArea && <button type="button" onClick={() => selectArea("")}>Show all areas</button>}<Link to="/properties">Browse properties</Link></div></div> : <p className="status-empty">{followingIds.length ? "No updates right now" : "Follow agents to see their updates here"}</p>}</section>) : <>

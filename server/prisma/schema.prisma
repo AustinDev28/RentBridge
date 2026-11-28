@@ -68,6 +68,11 @@ model Account {
   listings         PropertyListing[]
   statuses         AgentStatus[]
   verificationSubmissions AgentVerification[]
+  feedFollowsAsViewer AgentFollow[] @relation("AgentFollowViewer")
+  feedFollowsAsAgent AgentFollow[] @relation("AgentFollowAgent")
+  feedMutesAsViewer AgentMute[] @relation("AgentMuteViewer")
+  feedMutesAsAgent AgentMute[] @relation("AgentMuteAgent")
+  statusNotifications StatusNotification[]
 
   @@map("accounts")
 }
@@ -168,10 +173,49 @@ model AgentStatus {
   expiresAt       DateTime         @db.Timestamptz(3)
   agent           Account          @relation(fields: [agentId], references: [id], onDelete: Cascade)
   listing         PropertyListing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  notifications   StatusNotification[]
 
   @@index([state, expiresAt, createdAt])
   @@index([agentId, createdAt])
   @@map("agent_statuses")
+}
+
+model AgentFollow {
+  viewerId  String   @db.Uuid
+  agentId   String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  viewer    Account  @relation("AgentFollowViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  agent     Account  @relation("AgentFollowAgent", fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@id([viewerId, agentId])
+  @@index([agentId, createdAt])
+  @@map("agent_follows")
+}
+
+model AgentMute {
+  viewerId  String   @db.Uuid
+  agentId   String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  viewer    Account  @relation("AgentMuteViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  agent     Account  @relation("AgentMuteAgent", fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@id([viewerId, agentId])
+  @@index([agentId, createdAt])
+  @@map("agent_mutes")
+}
+
+model StatusNotification {
+  id          String      @id @default(uuid()) @db.Uuid
+  recipientId String      @db.Uuid
+  statusId    String      @db.Uuid
+  readAt      DateTime?   @db.Timestamptz(3)
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  recipient   Account     @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  status      AgentStatus @relation(fields: [statusId], references: [id], onDelete: Cascade)
+
+  @@unique([recipientId, statusId])
+  @@index([recipientId, readAt, createdAt])
+  @@map("status_notifications")
 }
 
 model AgentVerification {

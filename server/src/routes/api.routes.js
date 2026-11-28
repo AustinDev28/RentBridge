@@ -7,6 +7,7 @@ import { createStatusController } from "../controllers/status.controller.js";
 import { createListingReviewController } from "../controllers/listing-review.controller.js";
 import { createAgentDirectoryController } from "../controllers/agent-directory.controller.js";
 import { createVerificationController } from "../controllers/verification.controller.js";
+import { createFeedController } from "../controllers/feed.controller.js";
 import { getCookieToken } from "../services/auth.service.js";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -53,6 +54,7 @@ export function createApiRouter({ database, config, logger } = {}) {
   const listingReview = createListingReviewController({ database, config, logger });
   const agentDirectory = createAgentDirectoryController({ database });
   const verification = createVerificationController({ database, config, logger });
+  const feed = createFeedController({ database });
   const statusEventLimit = rateLimit({
     windowMs: 60 * 1000,
     limit: 60,
@@ -122,6 +124,13 @@ export function createApiRouter({ database, config, logger } = {}) {
   router.get("/agent/statuses", requireAuth({ database, config, role: "AGENT" }), statuses.listMine);
   router.post("/agent/statuses", requireAuth({ database, config, role: "AGENT" }), statuses.create);
   router.delete("/agent/statuses/:id", requireAuth({ database, config, role: "AGENT" }), statuses.remove);
+  router.get("/agent/feed/preferences", requireAuth({ database, config }), feed.getPreferences);
+  router.post("/agent/follows/:agentId", requireAuth({ database, config }), feed.follow);
+  router.delete("/agent/follows/:agentId", requireAuth({ database, config }), feed.unfollow);
+  router.post("/agent/mutes/:agentId", requireAuth({ database, config }), feed.mute);
+  router.delete("/agent/mutes/:agentId", requireAuth({ database, config }), feed.unmute);
+  router.get("/agent/status-notifications", requireAuth({ database, config }), feed.listNotifications);
+  router.patch("/agent/status-notifications/read", requireAuth({ database, config }), feed.markNotificationsRead);
 
   return router;
 }

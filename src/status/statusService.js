@@ -1,4 +1,4 @@
-// Legacy accounts still use browser storage; backend-authenticated status posts use the API.
+// Legacy sessions keep status state in browser storage; backend accounts persist feed state through the API.
 // Real push notifications need a backend, a service worker, and Web Push.
 import { getAgentWorkspace, getCurrentAgent } from "../agent/authService.js";
 import { getCurrentUser } from "../user/userAuthService.js";
@@ -8,9 +8,15 @@ import { isStatusExpired } from "./utils/statusTime.js";
 import { deleteStatusMedia, resolveStatusMedia, saveStatusMedia } from "./mediaStore.js";
 import { getPostingAccess, getVerificationSnapshot, isAgentPublic, recordPublishedPost } from "../agent/verification/verificationService.js";
 import { USE_AGENT_VERIFICATION } from "../agent/verification/config.js";
-import { createAgentStatus, deleteAgentStatus, getAgentStatuses, getPublicStatuses, markAgentStatusViewed, recordAgentStatusAction } from "../auth/api.js";
+import {
+  createAgentStatus, deleteAgentStatus, followAgentAccount, getAgentFeedPreferences, getAgentStatusNotifications,
+  getAgentStatuses, getPublicStatuses, markAgentStatusViewed, markAgentStatusNotificationsRead,
+  muteAgentAccount, recordAgentStatusAction, unfollowAgentAccount, unmuteAgentAccount,
+} from "../auth/api.js";
 
 const STORE_KEY = "rentbridge-status-store";
+const FEED_PREFERENCES_TTL = 15_000;
+const feedPreferencesByAccount = new Map();
 const delay = () => new Promise((resolve) => window.setTimeout(resolve, 140));
 const emptyStore = () => ({ posts: null, followsByUser: {}, mutedByUser: {}, seenByPost: {}, notifications: [], promptedUsers: {} });
 
@@ -30,6 +36,57 @@ function writeStore(store) {
 
 function getViewerId() {
   return getCurrentAgent()?.id || getCurrentUser()?.id || "visitor-guest";
+}
+
+function getBackendViewer() {
+  const account = getCurrentAgent() || getCurrentUser();
+  return account?.authSource === "backend" ? account : null;
+}
+
+function localFeedPreferences() {
+  const store = readStore();
+  const viewerId = getViewerId();
+  return {
+    followedAgentIds: store.followsByUser[viewerId] || [],
+    mutedAgentIds: store.mutedByUser[viewerId] || [],
+  };
+}
+
+async function getFeedPreferences({ refresh = false } = {}) {
+  const account = getBackendViewer();
+  if (!account) return localFeedPreferences();
+  let entry = feedPreferencesByAccount.get(account.id);
+  if (!entry) {
+    entry = { value: { followedAgentIds: [], mutedAgentIds: [] }, fetchedAt: 0, pending: null, version: 0 };
+    feedPreferencesByAccount.set(account.id, entry);
+  }
+  if (entry.pending) return entry.pending;
+  if (!refresh && entry.fetchedAt && Date.now() - entry.fetchedAt < FEED_PREFERENCES_TTL) return entry.value;
+  const requestVersion = entry.version;
+  entry.pending = getAgentFeedPreferences().then((result) => {
+    if (entry.version === requestVersion && Array.isArray(result.followedAgentIds) && Array.isArray(result.mutedAgentIds)) {
+      entry.value = { followedAgentIds: result.followedAgentIds, mutedAgentIds: result.mutedAgentIds };
+      entry.fetchedAt = Date.now();
+    }
+    return entry.value;
+  }).finally(() => { entry.pending = null; });
+  return entry.pending;
+}
+
+function updateCachedFeedPreference(kind, agentId, enabled) {
+  const account = getBackendViewer();
+  if (!account) return;
+  let entry = feedPreferencesByAccount.get(account.id);
+  if (!entry) {
+    entry = { value: { followedAgentIds: [], mutedAgentIds: [] }, fetchedAt: Date.now(), pending: null, version: 0 };
+    feedPreferencesByAccount.set(account.id, entry);
+  }
+  entry.version += 1;
+  const key = kind === "follow" ? "followedAgentIds" : "mutedAgentIds";
+  const current = entry.value[key] || [];
+  entry.value = { ...entry.value, [key]: enabled ? [...new Set([...current, agentId])] : current.filter((id) => id !== agentId) };
+  entry.fetchedAt = Date.now();
+  window.dispatchEvent(new Event("rentbridge-status-updated"));
 }
 
 function allPosts(store = readStore()) {
@@ -116,8 +173,9 @@ export async function getUpdates(filter = "all") {
   const store = readStore();
   const posts = refreshExpiry(allPosts(store), store);
   const viewerId = getViewerId();
-  const following = getCurrentAgent() || getCurrentUser() ? store.followsByUser[viewerId] || [] : [];
-  const muted = store.mutedByUser[viewerId] || [];
+  const preferences = await getFeedPreferences();
+  const following = preferences.followedAgentIds;
+  const muted = preferences.mutedAgentIds;
   const options = typeof filter === "object" && filter !== null
     ? { area: filter.area || "", type: filter.type || "all" }
     : { area: "", type: filter };
@@ -150,9 +208,9 @@ export async function getRecentlyActiveAgents({ area = "", type = "all" } = {}) 
   await delay();
   const store = readStore();
   const posts = allPosts(store);
-  const viewerId = getViewerId();
-  const following = getCurrentAgent() || getCurrentUser() ? store.followsByUser[viewerId] || [] : [];
-  const muted = store.mutedByUser[viewerId] || [];
+  const preferences = await getFeedPreferences();
+  const following = preferences.followedAgentIds;
+  const muted = preferences.mutedAgentIds;
   const cutoff = Date.now() - 7 * 86400000;
   const latestByAgent = new Map();
   posts.filter((post) => post.status !== "removed" && new Date(post.createdAt).getTime() >= cutoff && !listingIsUnavailable(post) && !muted.includes(post.agentId) && isAgentPublic(post.agentId))
@@ -175,20 +233,23 @@ export async function getRecentlyActiveAgents({ area = "", type = "all" } = {}) 
     .map((post) => ({ agent: { ...getAgentProfile(post.agentId), ...post.agent }, area: postArea(post), type: post.type, createdAt: post.createdAt }));
 }
 
-export function getFollowedAgentIds() {
+export async function getFollowedAgentIds(options) {
   if (!getCurrentAgent() && !getCurrentUser()) return [];
-  return readStore().followsByUser[getViewerId()] || [];
+  const preferences = await getFeedPreferences(options);
+  return preferences.followedAgentIds;
 }
 
-export function getMutedAgentIds() {
-  return readStore().mutedByUser[getViewerId()] || [];
+export async function getMutedAgentIds(options) {
+  const preferences = await getFeedPreferences(options);
+  return preferences.mutedAgentIds;
 }
 
 export async function getMutedUpdates() {
   await delay();
   const store = readStore();
   const posts = refreshExpiry(allPosts(store), store);
-  const muted = store.mutedByUser[getViewerId()] || [];
+  const preferences = await getFeedPreferences();
+  const muted = preferences.mutedAgentIds;
   const localMutedPosts = posts.filter((post) => post.status === "active" && muted.includes(post.agentId) && !listingIsUnavailable(post) && isAgentPublic(post.agentId))
     .map(async (post) => resolveStatusMedia({ ...post, agent: getAgentProfile(post.agentId), seenByCount: Math.max(post.viewCount || 0, (store.seenByPost[post.id] || []).length) }));
   const resolvedLocal = await Promise.all(localMutedPosts);
@@ -254,6 +315,12 @@ export async function recordStatusAction(postId, action) {
 
 export async function followAgent(agentId) {
   if (!getCurrentAgent() && !getCurrentUser()) return { following: false, requiresSignIn: true, offerBrowserNotifications: false };
+  if (getBackendViewer()) {
+    const result = await followAgentAccount(agentId);
+    if (result.error) return { following: false, error: result.error, offerBrowserNotifications: false };
+    updateCachedFeedPreference("follow", agentId, true);
+    return { following: true, offerBrowserNotifications: false };
+  }
   await delay();
   const store = readStore();
   const viewerId = getViewerId();
@@ -269,6 +336,12 @@ export async function followAgent(agentId) {
 }
 
 export async function unfollowAgent(agentId) {
+  if (getBackendViewer()) {
+    const result = await unfollowAgentAccount(agentId);
+    if (result.error) return result;
+    updateCachedFeedPreference("follow", agentId, false);
+    return result;
+  }
   await delay();
   const store = readStore();
   const viewerId = getViewerId();
@@ -277,6 +350,12 @@ export async function unfollowAgent(agentId) {
 }
 
 export async function muteAgent(agentId) {
+  if (getBackendViewer()) {
+    const result = await muteAgentAccount(agentId);
+    if (result.error) return result;
+    updateCachedFeedPreference("mute", agentId, true);
+    return result;
+  }
   await delay();
   const store = readStore();
   const viewerId = getViewerId();
@@ -286,6 +365,12 @@ export async function muteAgent(agentId) {
 }
 
 export async function unmuteAgent(agentId) {
+  if (getBackendViewer()) {
+    const result = await unmuteAgentAccount(agentId);
+    if (result.error) return result;
+    updateCachedFeedPreference("mute", agentId, false);
+    return result;
+  }
   await delay();
   const store = readStore();
   const viewerId = getViewerId();
@@ -324,9 +409,6 @@ export async function createPost(data) {
     if (result.error === "LISTING_UNAVAILABLE") return { error: "listing_unavailable" };
     if (result.error === "STATUS_LIMIT") return { error: "limit" };
     if (result.error) return { error: result.error === "NETWORK_ERROR" ? "network_error" : "invalid_media" };
-    const store = readStore();
-    addNotificationsForFollowers({ ...result.status, imageUrl: result.status.mediaUrl }, store);
-    writeStore(store);
     await recordPublishedPost(data.agentId, result.status.id);
     return { post: result.status };
   }
@@ -391,6 +473,10 @@ export async function deletePost(postId) {
 }
 
 export async function getNotifications() {
+  if (getBackendViewer()) {
+    const result = await getAgentStatusNotifications();
+    return Array.isArray(result.notifications) ? result.notifications : [];
+  }
   await delay();
   const viewerId = getViewerId();
   const store = readStore();
@@ -409,6 +495,11 @@ export async function getNotifications() {
 }
 
 export async function markNotificationsRead(ids) {
+  if (getBackendViewer()) {
+    const result = await markAgentStatusNotificationsRead(ids);
+    if (!result.error) window.dispatchEvent(new Event("rentbridge-status-updated"));
+    return result;
+  }
   await delay();
   const store = readStore();
   const viewerId = getViewerId();

@@ -1,4 +1,5 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "http://localhost:4000/api/v1" : "/api/v1")).replace(/\/$/, "");
+const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+const API_BASE_URL = (configuredApiBaseUrl || (import.meta.env.DEV ? "http://localhost:4000/api/v1" : "")).replace(/\/$/, "");
 const USER_SESSION_KEY = "rentbridge-user-session";
 const AGENT_SESSION_KEY = "rentbridge-agent-session";
 let publicStatusApiError = null;
@@ -8,6 +9,7 @@ async function requestAuth(path, options = {}) {
 }
 
 async function requestApi(path, options = {}) {
+  if (!API_BASE_URL) return { error: "API_BASE_URL_NOT_CONFIGURED" };
   try {
     const response = await fetch(`${API_BASE_URL}/${path}`, {
       ...options,
@@ -207,6 +209,44 @@ export async function reviewListing(id, decision) {
 
 function withAbsoluteMediaUrl(status) {
   return { ...status, mediaUrl: status.mediaUrl?.startsWith("/") ? `${API_BASE_URL.replace(/\/api\/v1$/, "")}${status.mediaUrl}` : status.mediaUrl };
+}
+
+function withAbsoluteNotificationUrl(notification) {
+  return { ...notification, imageUrl: notification.imageUrl?.startsWith("/") ? `${API_BASE_URL.replace(/\/api\/v1$/, "")}${notification.imageUrl}` : notification.imageUrl };
+}
+
+export async function getAgentFeedPreferences() {
+  return requestApi("agent/feed/preferences");
+}
+
+export async function followAgentAccount(agentId) {
+  return requestApi(`agent/follows/${encodeURIComponent(agentId)}`, { method: "POST" });
+}
+
+export async function unfollowAgentAccount(agentId) {
+  return requestApi(`agent/follows/${encodeURIComponent(agentId)}`, { method: "DELETE" });
+}
+
+export async function muteAgentAccount(agentId) {
+  return requestApi(`agent/mutes/${encodeURIComponent(agentId)}`, { method: "POST" });
+}
+
+export async function unmuteAgentAccount(agentId) {
+  return requestApi(`agent/mutes/${encodeURIComponent(agentId)}`, { method: "DELETE" });
+}
+
+export async function getAgentStatusNotifications() {
+  const result = await requestApi("agent/status-notifications");
+  return result.notifications
+    ? { ...result, notifications: result.notifications.map(withAbsoluteNotificationUrl) }
+    : result;
+}
+
+export async function markAgentStatusNotificationsRead(ids) {
+  return requestApi("agent/status-notifications/read", {
+    method: "PATCH",
+    body: JSON.stringify(ids ? { ids } : {}),
+  });
 }
 
 export async function getPublicStatuses() {

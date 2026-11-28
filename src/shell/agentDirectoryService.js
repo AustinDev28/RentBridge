@@ -4,7 +4,7 @@ import { getPublicAgents } from "../auth/api.js";
 export async function getDirectoryAgents() {
   const posts = await getUpdates("all");
   const remoteResult = await getPublicAgents();
-  const following = getFollowedAgentIds();
+  const following = await getFollowedAgentIds();
   const agents = new Map();
   posts.forEach((post) => agents.set(post.agentId, post.agent || getAgentProfile(post.agentId)));
   (remoteResult.agents || []).forEach((agent) => {
