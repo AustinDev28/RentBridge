@@ -2,6 +2,9 @@
   "name": "rentbridge-server",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "node --experimental-strip-types --watch src/index.js",
     "start": "node --experimental-strip-types src/index.js",

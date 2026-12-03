@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run db:generate",
+  "crons": [
+    {
+      "path": "/api/v1/internal/cleanup-expired-media",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}

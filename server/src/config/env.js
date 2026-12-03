@@ -25,6 +25,7 @@ const environmentSchema = z.object({
   RESEND_FROM_EMAIL: z.preprocess((value) => value === "" ? undefined : value, z.string().email().optional()),
   VERIFICATION_HMAC_SECRET: z.preprocess((value) => value === "" ? undefined : value, z.string().min(32).optional()),
   VERIFICATION_ENCRYPTION_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().min(32).optional()),
+  CRON_SECRET: z.preprocess((value) => value === "" ? undefined : value, z.string().min(32).optional()),
 }).superRefine((values, context) => {
   if (values.NODE_ENV === "production" && values.FRONTEND_ORIGIN) {
     try {
@@ -94,6 +95,7 @@ export function parseConfig(environment) {
     resendFromEmail: result.data.RESEND_FROM_EMAIL,
     verificationHmacSecret: result.data.VERIFICATION_HMAC_SECRET,
     verificationEncryptionKey: result.data.VERIFICATION_ENCRYPTION_KEY,
+    cronSecret: result.data.CRON_SECRET,
   });
 }
 

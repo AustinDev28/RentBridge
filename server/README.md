@@ -112,6 +112,14 @@ Prisma Client uses `DATABASE_URL`; Prisma CLI commands such as `npm run db:migra
 
 The repository does not contain a production database URL because it must come from the selected database provider. The application is provider-neutral PostgreSQL; switching the host requires environment configuration and no schema rewrite.
 
+## Deploy the API to Vercel
+
+Create a separate Vercel project from this repository and set its Root Directory to `server`. `server/vercel.json` runs Prisma Client generation during the build and schedules expired status-media cleanup daily at 03:00 UTC. The cleanup endpoint requires `CRON_SECRET`; set a random secret of at least 32 characters in the Vercel project's Production environment. Daily scheduling works on Hobby plans; change the schedule only if the Vercel plan supports the desired frequency.
+
+Set the Node.js version to 24.x. Set these Production environment variables in Vercel: `DATABASE_URL` (Render external connection URL with TLS enabled), `DIRECT_URL` (direct Render external URL with TLS enabled), `FRONTEND_ORIGIN` (the exact deployed frontend origin), `NODE_ENV=production`, `TRUST_PROXY_HOPS=1`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `VERIFICATION_HMAC_SECRET`, `VERIFICATION_ENCRYPTION_KEY`, and `CRON_SECRET`. Keep credentials out of `VITE_` variables. Render's internal database URL is reachable only by services on Render's private network, so a Vercel-hosted API must use the external URL.
+
+Apply migrations as a one-time release step using the same direct database URL: from `server/`, set `DIRECT_URL` and run `npm run db:migrate`. Do not put the production URL in the repository or run migrations as part of each function invocation. Set the frontend's `VITE_API_BASE_URL` to the Vercel API URL ending in `/api/v1`, then redeploy the frontend. The existing root `vercel.json` remains the frontend SPA configuration.
+
 ## Property listings API
 
 Public routes return only active listings:

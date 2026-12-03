@@ -7,6 +7,7 @@ import { createHealthRouter } from "./routes/health.routes.js";
 import { createErrorHandler } from "./middleware/errorHandler.js";
 import { notFound } from "./middleware/notFound.js";
 import { createRequestLogger } from "./middleware/requestLogger.js";
+import { purgeExpiredStatusMedia } from "./services/status-media-retention.service.js";
 
 export function createApp({ config, database, logger, apiRouter = createApiRouter({ database, config, logger }) }) {
   const app = express();
@@ -56,6 +57,17 @@ export function createApp({ config, database, logger, apiRouter = createApiRoute
   app.use(express.urlencoded({ extended: false, limit: "100kb", parameterLimit: 100 }));
 
   app.use("/health", createHealthRouter({ database, logger }));
+  app.get("/api/v1/internal/cleanup-expired-media", async (request, response, next) => {
+    if (!config.cronSecret || request.get("authorization") !== `Bearer ${config.cronSecret}`) {
+      return response.status(401).json({ error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
+    }
+    try {
+      const result = await purgeExpiredStatusMedia(database);
+      return response.json({ purged: result.count });
+    } catch (error) {
+      return next(error);
+    }
+  });
   app.use("/api/v1", apiRouter);
   app.use(notFound);
   app.use(createErrorHandler(logger));
