@@ -8,7 +8,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
-import { createApp } from "../src/app.js";
+import { createApp } from "../src/appFactory.js";
 import { createApiRouter } from "../src/routes/api.routes.js";
 import { createSessionToken, hashSessionToken, SESSION_COOKIE } from "../src/services/auth.service.js";
 import { createLogger } from "../src/middleware/requestLogger.js";

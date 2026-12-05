@@ -1,6 +1,6 @@
 import { loadConfig } from "./config/env.js";
 import { createLogger } from "./middleware/requestLogger.js";
-import { createApp } from "./app.js";
+import { createApp } from "./appFactory.js";
 import { getPrismaClient, disconnectPrisma } from "./db/prisma.js";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
